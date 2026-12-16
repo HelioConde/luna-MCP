@@ -1,5 +1,7 @@
 """Luna's local Tk dashboard. No web server, no additional AI provider."""
 import os
+import argparse
+import json
 import sqlite3
 import subprocess
 import sys
@@ -8,7 +10,9 @@ from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 
 from luna_bridge import STATE, load_config
-from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock
+from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
+
+from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
 
 ROOT = Path(__file__).resolve().parent
 BG, PANEL, TEXT, MUTED, ACCENT = "#101822", "#172533", "#e4edf5", "#8ea6bd", "#61d5ee"
@@ -18,6 +22,16 @@ class Dashboard:
         self.root = root
         self.worker = None
         self.capture = None
+        self.update_process = None
+        self.update_phase = None
+        self.update_target = None
+        self.resume_worker = False
+        self.exit_code = 0
+        try:
+            with instance_lock(STATE):
+                clear_update_pause(STATE)
+        except (OSError, RuntimeError):
+            pass
         root.title("LUNA MCP | ChatGPT Web")
         root.geometry("880x570")
         root.minsize(680, 460)
@@ -32,7 +46,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.4", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.5", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -48,6 +62,15 @@ class Dashboard:
         ttk.Button(buttons, text="Log local", command=self.log).pack(side="left", padx=(0, 8))
         self.capture_button = ttk.Button(buttons, text="Capturar PNG", command=self.capture_screen)
         self.capture_button.pack(side="left")
+        update_row = tk.Frame(root, bg=BG)
+        update_row.pack(fill="x", padx=22, pady=(0, 10))
+        self.auto_var = tk.BooleanVar(value=auto_enabled(STATE))
+        self.auto_button = ttk.Checkbutton(update_row, text="Atualizacao automatica", variable=self.auto_var, command=self.toggle_auto)
+        self.auto_button.pack(side="left", padx=(0, 8))
+        self.check_button = ttk.Button(update_row, text="Verificar agora", command=self.check_update)
+        self.check_button.pack(side="left", padx=(0, 10))
+        self.update_text = tk.StringVar(value="Atualizador pronto")
+        tk.Label(update_row, textvariable=self.update_text, fg=MUTED, bg=BG, wraplength=390, justify="left").pack(side="left", fill="x", expand=True)
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -63,14 +86,138 @@ class Dashboard:
                  fg=MUTED, bg=BG, wraplength=800).pack(anchor="w", padx=22, pady=(0, 14))
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
+        root.after(1200, self.periodic_update)
+
+    def toggle_auto(self):
+        try:
+            if self.auto_var.get():
+                if not messagebox.askyesno("Atualizacoes Luna", "Permitir atualizacoes automaticas do codigo da branch main do repositorio oficial, apos testes aprovados? A Luna reiniciara quando estiver seguro. Ative apenas se voce confia em quem tem acesso de escrita ao repositorio."):
+                    self.auto_var.set(False)
+                    return
+                auto_enable(STATE)
+                self.check_update()
+            else:
+                auto_disable(STATE)
+                self.update_text.set("Atualizacao automatica desativada")
+        except OSError:
+            self.auto_var.set(auto_enabled(STATE))
+            messagebox.showerror("Luna", "Nao foi possivel alterar a preferencia local.")
+
+    def periodic_update(self):
+        if auto_enabled(STATE) and not stopped(STATE):
+            self.check_update()
+        self.root.after(600000, self.periodic_update)
+
+    def check_update(self):
+        if self.update_phase is not None:
+            return
+        if stopped(STATE):
+            self.update_text.set("Parada ativa: atualizacao suspensa")
+            return
+        self.launch_update(None)
+
+    def launch_update(self, target):
+        try:
+            args = [sys.executable, str(ROOT / "luna_update.py")]
+            if target is not None:
+                args += ["--apply", target]
+            self.update_process = subprocess.Popen(args, cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                errors="replace", shell=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.update_phase = "apply" if target else "check"
+            self.update_text.set("Aplicando atualizacao..." if target else "Consultando GitHub...")
+            self.root.after(500, self.poll_update)
+        except (OSError, ValueError):
+            self.finish_update("Falha ao iniciar atualizador")
+
+    def poll_update(self):
+        proc = self.update_process
+        if proc is None:
+            return
+        if proc.poll() is None:
+            self.root.after(500, self.poll_update)
+            return
+        try:
+            output, _ = proc.communicate()
+            result = json.loads(output)
+        except (OSError, ValueError):
+            result = {"stage":"blocked", "reason":"Resposta invalida do atualizador"}
+        self.update_process = None
+        stage = result.get("stage")
+        if self.update_phase == "check" and stage == "available":
+            if not auto_enabled(STATE):
+                self.finish_update("Nova versao disponivel; habilite atualizacao automatica")
+                return
+            if stopped(STATE):
+                self.finish_update("Parada ativa: atualizacao suspensa")
+                return
+            self.update_target = result.get("target")
+            self.update_phase = "waiting"
+            self.resume_worker = bool(self.worker and self.worker.poll() is None)
+            self.update_text.set("Nova versao aprovada; aguardando tarefas terminarem")
+            if self.resume_worker:
+                try:
+                    request_update_pause(STATE)
+                except OSError:
+                    self.finish_update("Nao foi possivel pausar a ponte")
+                    return
+            self.root.after(500, self.wait_for_idle)
+            return
+        if stage == "updated":
+            self.finish_update("Atualizada: " + str(result.get("current", ""))[:8], restart=True)
+        elif stage == "current":
+            self.finish_update("Luna atualizada")
+        elif stage == "waiting_ci":
+            self.finish_update("Nova versao aguardando testes aprovados")
+        else:
+            self.finish_update("Bloqueada: " + str(result.get("reason", "falha de verificacao"))[:180])
+
+    def wait_for_idle(self):
+        if self.worker and self.worker.poll() is None:
+            self.root.after(500, self.wait_for_idle)
+            return
+        if self.capture and self.capture.poll() is None:
+            self.root.after(500, self.wait_for_idle)
+            return
+        if stopped(STATE) or not auto_enabled(STATE):
+            self.finish_update("Atualizacao cancelada")
+            return
+        self.launch_update(self.update_target)
+
+    def finish_update(self, message, restart=False):
+        self.update_text.set(message)
+        try:
+            STATE.mkdir(parents=True, exist_ok=True)
+            from luna_history import utc_now
+            with (STATE / "update.log").open("a", encoding="utf-8") as f:
+                f.write(utc_now() + " " + message.replace("\\n", " ") + "\\n")
+        except OSError:
+            pass
+        if self.resume_worker:
+            try:
+                clear_update_pause(STATE)
+            except OSError:
+                self.update_text.set("Manutencao bloqueada: nao foi possivel liberar a pausa")
+                self.resume_worker = False
+                restart = False
+        resume = self.resume_worker and not stopped(STATE)
+        self.resume_worker = False
+        self.update_target = None
+        self.update_phase = None
+        if restart:
+            self.exit_code = 76 if resume else 75
+            self.root.destroy()
+        elif resume:
+            self.start()
 
     def start(self):
-        if self.worker and self.worker.poll() is None:
+        if self.update_phase is not None or (self.worker and self.worker.poll() is None):
             return
         try:
             load_config(STATE / "config.json")
             STATE.mkdir(parents=True, exist_ok=True)
             with instance_lock(STATE):
+                clear_update_pause(STATE)
                 if stopped(STATE):
                     if not messagebox.askyesno("Liberar parada", "Liberar a parada de emergencia e iniciar a ponte?"):
                         return
@@ -94,7 +241,7 @@ class Dashboard:
             messagebox.showerror("Luna", "Nao foi possivel gravar a parada. Encerre a ponte no terminal.")
 
     def capture_screen(self):
-        if self.capture and self.capture.poll() is None:
+        if self.update_phase in ("waiting", "apply") or (self.capture and self.capture.poll() is None):
             return
         if stopped(STATE):
             messagebox.showwarning("Luna", "Parada de emergencia ativa.")
@@ -159,8 +306,11 @@ class Dashboard:
 
     def refresh(self):
         running = self.worker is not None and self.worker.poll() is None
-        self.capture_button.configure(state="disabled" if stopped(STATE) or (self.capture and self.capture.poll() is None) else "normal")
-        self.start_button.configure(state="disabled" if running else "normal")
+        busy = self.update_phase is not None
+        self.capture_button.configure(state="disabled" if self.update_phase in ("waiting", "apply") or stopped(STATE) or (self.capture and self.capture.poll() is None) else "normal")
+        self.start_button.configure(state="disabled" if running or busy else "normal")
+        self.auto_button.configure(state="disabled" if busy else "normal")
+        self.check_button.configure(state="disabled" if busy else "normal")
         if stopped(STATE):
             self.status.set("PARADA ATIVA")
         elif running:
@@ -192,6 +342,9 @@ class Dashboard:
         self.root.after(1500, self.refresh)
 
     def close(self):
+        if self.update_phase is not None:
+            messagebox.showinfo("Luna", "Aguarde a verificacao/manutencao concluir. A parada de emergencia continua disponivel.")
+            return
         if (self.worker and self.worker.poll() is None) or (self.capture and self.capture.poll() is None):
             if not messagebox.askyesno("Fechar Luna", "Encerrar a ponte ou captura iniciada pelo painel e fechar?"):
                 return
@@ -199,9 +352,16 @@ class Dashboard:
         self.root.destroy()
 
 def main():
-    root = tk.Tk()
-    Dashboard(root)
-    root.mainloop()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--resume-bridge", action="store_true")
+    args = parser.parse_args()
+    with instance_lock(STATE / "dashboard"):
+        root = tk.Tk()
+        panel = Dashboard(root)
+        if args.resume_bridge and not stopped(STATE):
+            root.after(100, panel.start)
+        root.mainloop()
+        return panel.exit_code
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
