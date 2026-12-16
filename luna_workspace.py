@@ -34,8 +34,9 @@ EXCLUDED = {"node_modules", "venv", "dist", "build", "__pycache__", "luna-mcp", 
             "windows", "program files", "program files (x86)", "programdata"}
 DISK_EXCLUDED = {"appdata", "system volume information", "$recycle.bin", "recovery", "boot", "efi",
                  "perflogs", "documents and settings", "msocache", "windows.old", "config.msi",
-                 "startup", "start menu", "system32", "syswow64", "sysnative", "system", "drivers"}
-SHORT_ALIAS = re.compile(r"[^.]*~[0-9]+(?:\\..*)?\\Z", re.I)
+                 "startup", "start menu", "system32", "syswow64", "sysnative", "system", "drivers",
+                 "windowsapps", "wpsystem", "msixvc", "temp", "tmp"}
+SHORT_ALIAS = re.compile(r"[^.]*~[0-9]+(?:\..*)?\Z", re.I)
 SECRET_WORDS = {"credentials", "credential", "secrets", "secret", "password", "passwords",
                 "token", "tokens", "privatekey", "private_key", "auth", "apikey", "api_key"}
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -115,6 +116,10 @@ def protected_target(root, path, state):
         if any(not safe_name(x) or x.casefold() in DISK_EXCLUDED or SHORT_ALIAS.fullmatch(x)
                for x in relative.parts):
             raise WorkspaceError("Diretorio de sistema ou nome protegido.")
+        if relative.parts and target.exists():
+            info = reject_reparse(target)
+            if getattr(info, "st_file_attributes", 0) & 0x6:
+                raise WorkspaceError("Arquivo ou pasta de sistema/oculta protegida.")
         users = root / "Users"
         if users in target.parents:
             home = Path.home().resolve(strict=False)
