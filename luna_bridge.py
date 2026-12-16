@@ -1,4 +1,4 @@
-"""Luna MCP v0.2: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.3: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -7,9 +7,9 @@ import re
 import shutil
 import sqlite3
 import subprocess
-import tempfile
 import time
 from pathlib import Path
+from luna_history import open_history, record, stopped, instance_lock
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
@@ -53,9 +53,6 @@ def parse_issue(issue, author, author_id=None):
     if action == "open_app" and set(data) == {"v", "action", "app"}:
         if isinstance(data["app"], str) and re.fullmatch(r"[a-z0-9_-]{1,40}", data["app"]):
             return data
-    if action == "ask_openclaw" and set(data) == {"v", "action", "prompt"}:
-        if isinstance(data["prompt"], str) and 0 < len(data["prompt"].strip()) <= 3000:
-            return data
     return None
 
 def claim(db, repo_id, issue_id):
@@ -65,8 +62,7 @@ def claim(db, repo_id, issue_id):
     return cur.rowcount == 1
 
 def status():
-    return {"online": True, "system": platform.system(), "version": "0.2.0",
-            "openclaw_cli_on_path": bool(shutil.which("openclaw")),
+    return {"online": True, "system": platform.system(), "version": "0.3.0",
             **disk_summary()}
 
 def executable(value):
@@ -85,7 +81,9 @@ def approve(question):
     except EOFError:
         return False
 
-def execute(req, cfg, unattended=False):
+def execute(req, cfg, unattended=False, state=None):
+    if state is not None and stopped(state):
+        return "Parada de emergencia ativa."
     action = req["action"]
     if action == "status":
         return json.dumps(status(), ensure_ascii=True)
@@ -104,41 +102,12 @@ def execute(req, cfg, unattended=False):
                 return "Aplicativo exige confirmacao local; modo remoto recusou."
         elif not approve("Abrir " + repr(app) + " (" + repr(exe) + ")?"):
             return "Recusado localmente."
+        if state is not None and stopped(state):
+            return "Parada de emergencia ativa."
         subprocess.Popen([exe], cwd=str(Path(exe).parent), shell=False,
                          env=child_env(), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return "Solicitacao de abertura iniciada."
-    if action == "ask_openclaw":
-        if unattended:
-            return "OpenClaw requer modo interativo e confirmacao local."
-        # Never pass remote text to a Windows command shell.
-        oc = cfg.get("openclaw", {})
-        if not oc.get("enabled", False):
-            return "OpenClaw desabilitado na configuracao local."
-        node = executable(oc["node_exe"])
-        entry = Path(oc["entrypoint"])
-        if not entry.is_absolute() or entry.suffix.lower() not in {".js", ".mjs", ".cjs"} or not entry.is_file():
-            raise ValueError("Configure o entrypoint JavaScript local do OpenClaw.")
-        agent = oc.get("agent", "main")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", agent):
-            raise ValueError("ID de agente invalido.")
-        if not approve("Enviar ao OpenClaw (pode executar ferramentas): " + ascii(req["prompt"]) + "?"):
-            return "Recusado localmente."
-        with tempfile.TemporaryDirectory(prefix="luna-") as folder:
-            message = Path(folder) / "task.txt"
-            message.write_text(req["prompt"], encoding="utf-8")
-            result = subprocess.run(
-                [node, str(entry), "agent", "--agent", agent, "--message-file", str(message), "--json"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=180, shell=False, env=child_env())
-        if result.returncode != 0:
-            print("OpenClaw falhou; diagnostico omitido do GitHub.")
-            return "OpenClaw retornou erro; verifique localmente."
-        output = result.stdout[:6000]
-        print("Resposta (representacao escapada, limitada):\n" + ascii(output))
-        if approve("Publicar exatamente esse trecho no repositorio privado?"):
-            return "Resposta OpenClaw (trecho JSON escapado): " + ascii(output)
-        return "Resposta retida no PC."
     raise ValueError("Acao nao permitida.")
 
 class GitHub:
@@ -196,28 +165,43 @@ def main():
         print("OK: fila privada, Issues habilitadas, identidade conferida.")
         print(json.dumps(capabilities(cfg, args.unattended), ensure_ascii=True))
         return 0
-    STATE.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(STATE / "queue.sqlite3", timeout=30)
+    if stopped(STATE):
+        print("Parada ativa. Use o painel para liberar manualmente.")
+        return 2
+    with instance_lock(STATE):
+        return run_loop(gh, cfg, args)
+
+def run_loop(gh, cfg, args):
+    db = open_history(STATE)
     print("Luna online. Ctrl+C encerra a ponte. Modo: " + ("remoto restrito" if args.unattended else "interativo"), flush=True)
     try:
-        while True:
+        while not stopped(STATE):
             try:
                 for issue in reversed(gh.issues()):
+                    if stopped(STATE):
+                        break
                     req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
                     if req is None:
                         continue
                     gh.ensure_private()
+                    if stopped(STATE):
+                        break
                     if not claim(db, gh.repo_id, issue["id"]):
                         continue
+                    record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "claimed")
                     try:
-                        if req["action"] in ("open_app", "ask_openclaw") and not fresh_mutation(issue):
+                        if req["action"] == "open_app" and not fresh_mutation(issue):
                             result = "Solicitacao expirada (limite de 15 minutos para acoes)."
                         else:
-                            result = execute(req, cfg, args.unattended)
+                            result = execute(req, cfg, args.unattended, STATE)
                     except Exception as exc:
                         print("Falha local:", type(exc).__name__)
                         result = "Falha local: " + type(exc).__name__
+                    record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "handled")
+                    if stopped(STATE):
+                        break
                     gh.finish(issue["number"], result)
+                    record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "reported")
             except PermissionError:
                 raise
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -226,7 +210,10 @@ def main():
                     return 1
             if args.once:
                 return 0
-            time.sleep(20)
+            for _ in range(20):
+                if stopped(STATE):
+                    break
+                time.sleep(1)
     except KeyboardInterrupt:
         print("Luna desconectada.")
     finally:
