@@ -2,6 +2,7 @@
 import os
 import luna_workspace as workspace
 import luna_transfer as transfer
+import luna_selftest as selftest
 import argparse
 import json
 import sqlite3
@@ -53,7 +54,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.9", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.10", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -101,7 +102,9 @@ class Dashboard:
         self.cancel_button = ttk.Button(transfer_row, text="Cancelar transferencia", command=self.cancel_transfer)
         self.cancel_button.pack(side="left")
         self.transfer_text = tk.StringVar(value="Nenhum arquivo autorizado")
-        tk.Label(root, textvariable=self.transfer_text, fg=ACCENT, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
+        tk.Label(root, textvariable=self.transfer_text, fg=ACCENT, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 4))
+        self.selftest_text = tk.StringVar(value="Autoteste: requer acesso ampliado ativo")
+        tk.Label(root, textvariable=self.selftest_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -482,6 +485,22 @@ class Dashboard:
         self.offer_button.configure(state="normal" if available else "disabled")
         self.receive_button.configure(state="normal" if available else "disabled")
         self.cancel_button.configure(state="normal" if offer else "disabled")
+        diagnostic = selftest.read_state(STATE)
+        if session and diagnostic.get("session") == session["id"]:
+            stage = diagnostic.get("status")
+            if stage == "passed":
+                self.selftest_text.set("AUTOTESTE OK | Arquivo sintetico validado na fila GitHub | ChatGPT: nao verificado | "
+                                       + str(diagnostic.get("duration_seconds", "?")) + " s")
+            elif stage == "failed":
+                self.selftest_text.set("AUTOTESTE FALHOU | Nova tentativa automatica em 5 min | ChatGPT: nao verificado")
+            elif stage == "running":
+                self.selftest_text.set("AUTOTESTE EM EXECUCAO | Criando e conferindo arquivo sintetico")
+            else:
+                self.selftest_text.set("Autoteste aguardando nova verificacao")
+        elif session:
+            self.selftest_text.set("Autoteste agendado | Inicia automaticamente com o acesso ampliado")
+        else:
+            self.selftest_text.set("Autoteste inativo | Requer acesso ampliado e Luna aberta")
         if not review_enabled(STATE):
             self.review_text.set("Desativadas")
         elif not auto_enabled(STATE) or stopped(STATE):
