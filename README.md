@@ -198,7 +198,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Servidor stdio MCP experimental de leitura e imagens.
 - [x] Controle grafico temporario (5 minutos) com autorizacao local independente para clicar em qualquer ponto da tela e digitar na janela em foco (v0.14; teste real no Windows pendente).
 - [x] Consultas e edição de textos em pasta ou disco C: com exclusões, enquanto a caixa e o painel estiverem ativos (v0.8; teste real pendente).
-- [x] Transporte MCP remoto autenticado: ChatGPT Web direto via Tailscale Funnel + OAuth com aprovacao no painel, somente leitura (v0.15; conexao real validada com prototipo em 16/12/2026; versao final pendente de teste real).
+- [x] Transporte MCP remoto autenticado: ChatGPT Web direto via Tailscale Funnel + OAuth com aprovacao no painel, somente leitura (v0.15; validado no Windows real em 16/12/2026: registro, aprovacao no painel e `luna_status` pelo ChatGPT Web).
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
 - [ ] Validar atualização e reinício completos em Windows real (incluindo retomada de acesso ampliado v0.11 → v0.12).
 - [x] Handoff de acesso ampliado apenas em atualizações automáticas bem-sucedidas (v0.11; Windows real pendente).
