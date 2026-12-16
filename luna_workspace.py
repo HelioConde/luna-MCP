@@ -138,7 +138,7 @@ def create_session(state, path, worker_pid, now=None):
     root = validate_root(path, state)
     now = time.time() if now is None else now
     data = {"id": secrets.token_hex(16), "root": str(root), "pid": int(worker_pid),
-            "issued": int(now), "heartbeat": int(now)}
+            "panel_pid": os.getpid(), "issued": int(now), "heartbeat": int(now)}
     save_session(state, data)
     return data
 
@@ -153,6 +153,32 @@ def save_session(state, data):
     finally:
         Path(temp).unlink(missing_ok=True)
 
+def panel_alive(pid):
+    if type(pid) is not int or pid <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            k32.WaitForSingleObject.restype = wintypes.DWORD
+            k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            k32.CloseHandle.restype = wintypes.BOOL
+            handle = k32.OpenProcess(0x00100000, False, pid)
+            if not handle:
+                return False
+            try:
+                return k32.WaitForSingleObject(handle, 0) == 258
+            finally:
+                k32.CloseHandle(handle)
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError, OverflowError):
+        return False
+
 def active(state, pid, now=None):
     if stopped(state) or update_paused(state):
         return None
@@ -160,6 +186,7 @@ def active(state, pid, now=None):
     try:
         d = json.loads(marker(state).read_text(encoding="utf-8"))
         if (type(d["pid"]) is not int or d["pid"] != pid
+                or not panel_alive(d["panel_pid"])
                 or not SESSION.fullmatch(d["id"]) or not isinstance(d["root"], str)
                 or type(d["issued"]) is not int or type(d["heartbeat"]) is not int
                 or not d["issued"] <= d["heartbeat"] <= now < d["heartbeat"] + PANEL_LEASE_SECONDS):
