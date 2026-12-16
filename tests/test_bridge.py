@@ -30,8 +30,10 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(claim(db, 1, 2))
         self.assertTrue(claim(db, 3, 2))
         db.close()
-    def test_disabled_openclaw(self):
-        self.assertIn("desabilitado", execute({"action":"ask_openclaw","prompt":"hi"}, {}))
+    def test_openclaw_removed(self):
+        self.assertIsNone(parse_issue(issue('{"v":1,"action":"ask_openclaw","prompt":"hi"}'), "owner"))
+        with self.assertRaises(ValueError):
+            execute({"action":"ask_openclaw","prompt":"hi"}, {})
     def test_unknown_app(self):
         self.assertIn("nao autorizado", execute({"action":"open_app","app":"bad"}, {}))
     def test_public_rejected(self):
