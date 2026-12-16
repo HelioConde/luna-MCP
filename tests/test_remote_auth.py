@@ -63,7 +63,10 @@ class RemoteAuthTests(unittest.TestCase):
     def test_redirect_allowlist(self):
         remote.register_client(self.state, client("a"), now=1000)
         for bad in ("http://chatgpt.com/cb", "https://evil.com/cb", "https://chatgpt.com.evil.com/cb",
-                    "https://user@evil.com/cb"):
+                    "https://user@evil.com/cb", "https://chatgpt.com/cb",
+                    "https://chatgpt.com/other/connector/oauth/X", "https://chatgpt.com/connector/oauth/X?a=1",
+                    "https://chatgpt.com/connector/oauth/X#f", "https://chatgpt.com/connector/oauth/a%2Fb",
+                    "https://chatgpt.com/connector/oauth/../X", "https://chatgpt.com:443/connector/oauth/X"):
             with self.assertRaises(remote.RemoteAuthError):
                 remote.register_client(self.state, client("b", bad), now=1000)
         self.assertIsNone(remote.get_client(self.state, "b", now=1000))

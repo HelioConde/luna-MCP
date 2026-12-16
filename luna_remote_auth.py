@@ -26,9 +26,9 @@ CODE_TTL = 60
 PENDING_TTL = 180
 CLIENT_TTL = 600
 MAX_CLIENTS = 5
-REDIRECT_HOSTS = ("chatgpt.com", "chat.openai.com")
 SESSION = re.compile(r"[0-9a-f]{32}\Z")
-CONNECTOR = re.compile(r"[A-Za-z0-9_-]{1,40}\Z")
+# Exact ChatGPT callback shape; anything else (query, port, dot segments, other paths) is refused.
+REDIRECT = re.compile(r"https://(?:chatgpt\.com|chat\.openai\.com)/connector/oauth/([A-Za-z0-9_-]{1,40})\Z")
 
 
 class RemoteAuthError(ValueError):
@@ -147,12 +147,7 @@ def _client_live(c, now):
 
 
 def _redirect_ok(uri):
-    try:
-        p = urlparse(str(uri))
-        return (p.scheme == "https" and p.hostname in REDIRECT_HOSTS and p.port is None
-                and not p.username and not p.password)
-    except ValueError:
-        return False
+    return bool(REDIRECT.fullmatch(str(uri)))
 
 
 def register_client(state, client, now=None):
@@ -210,8 +205,8 @@ def pending(state, now=None):
         return None
     name = store["clients"].get(p["client_id"], {}).get("client_name") or "cliente desconhecido"
     # client_name is attacker-chosen; the connector id in the ChatGPT callback is what the user can compare.
-    tail = urlparse(str(p["params"].get("redirect_uri", ""))).path.rstrip("/").rsplit("/", 1)[-1]
-    connector = tail if CONNECTOR.fullmatch(tail) else "desconhecido"
+    match = REDIRECT.fullmatch(str(p["params"].get("redirect_uri", "")))
+    connector = match.group(1) if match else "desconhecido"
     return {"id": p["id"], "client_name": str(name)[:60], "connector": connector, "created": p["created"]}
 
 
