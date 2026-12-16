@@ -18,6 +18,9 @@ if (Test-Path $target) { throw "Configuracao existente preservada: $target" }
 $config = Get-Content (Join-Path $PSScriptRoot 'config.example.json') -Raw | ConvertFrom-Json
 $config.repository = $repo
 $config.allowed_author = $owner
+$id = & gh api --hostname github.com user --jq .id
+if ($LASTEXITCODE -ne 0 -or -not $id) { throw 'Nao foi possivel validar ID GitHub.' }
+$config | Add-Member -NotePropertyName allowed_author_id -NotePropertyValue ([long]$id) -Force
 $config.apps.notepad = Join-Path $env:WINDIR 'System32\notepad.exe'
 $config | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $target
 Write-Host "Configuracao criada em $target"
