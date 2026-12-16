@@ -1,4 +1,4 @@
-"""Luna MCP v0.8: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.9: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -12,11 +12,12 @@ from pathlib import Path
 from luna_windows import validate_desktop, inspect_windows
 from luna_review import tick as review_tick
 import luna_workspace as workspace
+import luna_transfer as transfer
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -186,6 +187,7 @@ def main():
 def run_loop(gh, cfg, args):
     db = open_history(STATE)
     print("Luna online. Ctrl+C encerra a ponte. Modo: " + ("remoto restrito" if args.unattended else "interativo"), flush=True)
+    failures = 0
     try:
         while not stopped(STATE) and not update_paused(STATE):
             try:
@@ -200,33 +202,36 @@ def run_loop(gh, cfg, args):
                     if stopped(STATE) or update_paused(STATE):
                         break
                     req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
-                    is_workspace = False
+                    private_tool = None
                     if req is None and args.unattended and not args.once:
-                        req = workspace.parse_issue(issue, cfg, gh.repo_id)
-                        is_workspace = req is not None
+                        for module in (workspace, transfer):
+                            req = module.parse_issue(issue, cfg, gh.repo_id)
+                            if req is not None:
+                                private_tool = module
+                                break
                     if req is None:
                         continue
                     gh.ensure_private()
                     if stopped(STATE) or update_paused(STATE):
                         break
-                    if is_workspace:
+                    if private_tool is not None:
                         # Do not trust stale list data, edits to an issue, or an account
                         # that differs from the one explicitly authorized in the panel.
                         if gh.api("user").get("id") != workspace.OWNER_ID:
                             continue
                         current_issue = gh.api("repos/" + cfg["repository"] + "/issues/" + str(int(issue["number"])))
                         if (current_issue.get("id") != issue["id"]
-                                or workspace.parse_issue(current_issue, cfg, gh.repo_id) != req):
+                                or private_tool.parse_issue(current_issue, cfg, gh.repo_id) != req):
                             continue
                         issue = current_issue
                     if not claim(db, gh.repo_id, issue["id"]):
                         continue
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "claimed")
                     try:
-                        if is_workspace:
+                        if private_tool is not None:
                             try:
-                                result = json.dumps(workspace.run(req, STATE, os.getpid(), issue), ensure_ascii=True)
-                            except workspace.WorkspaceError as exc:
+                                result = json.dumps(private_tool.run(req, STATE, os.getpid(), issue), ensure_ascii=True)
+                            except (workspace.WorkspaceError, transfer.TransferError) as exc:
                                 result = json.dumps({"error": str(exc)}, ensure_ascii=True)
                         elif req["action"] == "open_app" and not fresh_mutation(issue):
                             result = "Solicitacao expirada (limite de 15 minutos para acoes)."
@@ -238,24 +243,28 @@ def run_loop(gh, cfg, args):
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "handled")
                     if stopped(STATE):
                         break
-                    if is_workspace:
+                    if private_tool is not None:
                         # Do not publish file contents after local revocation or expiry.
                         try:
-                            workspace.authorize(STATE, os.getpid(), req, issue)
-                        except workspace.WorkspaceError:
+                            private_tool.authorize(STATE, os.getpid(), req, issue)
+                        except (workspace.WorkspaceError, transfer.TransferError):
                             result = json.dumps({"error": "Sessao revogada, expirada ou nao autorizada; conteudo omitido."})
                     gh.finish(issue["number"], result)
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "reported")
+                failures = 0
             except PermissionError:
                 raise
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                failures = min(failures + 1, 3)
                 write_health(STATE, "error")
                 print("Falha na fila:", type(exc).__name__)
                 if args.once:
                     return 1
             if args.once:
                 return 0
-            for _ in range(20):
+            fast = bool(workspace.active(STATE, os.getpid()) or transfer.active(STATE, os.getpid()))
+            delay = min(60, 15 * (2 ** failures)) if failures else (5 if fast else 10)
+            for _ in range(delay):
                 if stopped(STATE) or update_paused(STATE):
                     break
                 time.sleep(1)
@@ -265,6 +274,8 @@ def run_loop(gh, cfg, args):
         try:
             if workspace.active(STATE, os.getpid()):
                 workspace.revoke(STATE)
+            if transfer.active(STATE, os.getpid()):
+                transfer.revoke(STATE)
         except OSError:
             pass
         write_health(STATE, "stopped")
