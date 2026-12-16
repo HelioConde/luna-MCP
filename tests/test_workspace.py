@@ -124,7 +124,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_continues_beyond_one_hour_only_with_live_panel_renewal(self):
         started = self.session["heartbeat"]
-        for seconds in range(10, 7210, 10):
+        for seconds in range(30, 7230, 30):
             current = w.renew(self.state, self.pid, now=started + seconds)
             self.assertIsNotNone(current)
             self.assertEqual(current["id"], self.session["id"])
@@ -156,7 +156,7 @@ class WorkspaceTests(unittest.TestCase):
         (disk / "Windows").mkdir()
         (disk / "Program Files").mkdir()
         (disk / "Projects").mkdir()
-        (disk / "PROGRA~1").mkdir()
+        (disk / "OTHER~9").mkdir()
         install = disk / "InstalledLuna"
         install.mkdir()
         local_state = disk / "PrivateState"
@@ -166,13 +166,14 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(w.locate(disk, "Projects", local_state), disk / "Projects")
             self.assertEqual(w.locate(disk, "Users/Owner/Documents", local_state), owner / "Documents")
             for path in ("Windows", "Program Files", "Users/Other", "Users/Owner/AppData",
-                         "PROGRA~1", "InstalledLuna", "PrivateState"):
+                         "OTHER~9", "InstalledLuna", "PrivateState"):
                 with self.subTest(path=path):
                     with self.assertRaises(w.WorkspaceError):
                         w.locate(disk, path, local_state)
             session = w.create_session(local_state, disk, self.pid)
             req = {"v": 1, "action": "workspace_list", "session": session["id"], "path": ""}
-            entries = w.run(req, local_state, self.pid, self.issue)["entries"]
+            issue = dict(self.issue, created_at=datetime.now(timezone.utc).isoformat())
+            entries = w.run(req, local_state, self.pid, issue)["entries"]
             self.assertEqual({entry["name"] for entry in entries}, {"Projects", "Users"})
 
     @unittest.skipUnless(os.name == "nt", "Windows drive test")
