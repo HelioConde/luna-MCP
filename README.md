@@ -1,4 +1,4 @@
-# LUNA MCP — v0.5
+# LUNA MCP — v0.6
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -61,6 +61,14 @@ Fluxo:
 Se houver alterações locais, commits divergentes, falhas de rede, testes não aprovados, outra instância ativa ou parada de emergência, a atualização não prossegue. Não são baixadas automaticamente novas versões do Windows MCP nem instaladas dependências adicionais. Atualizações podem exigir intervenção manual quando houver mudanças de dependências. O histórico fica em %LOCALAPPDATA%\LunaMCP\update.log. Configuração, histórico SQLite e ambiente virtual são preservados.
 
 Apenas habilite o atualizador se confiar nos responsáveis pelo repositório: testes aprovados não equivalem a auditoria de segurança ou assinatura criptográfica do código. O mecanismo confia na branch main do repositório oficial. Não aceite alterações desconhecidas nessa branch. O marcador STOP impede iniciar ou continuar novas atualizações antes do merge; não interrompe um merge já iniciado.
+
+## Melhorias automáticas (v0.6)
+
+No painel, habilite **Atualização automática** e depois **Melhorias automáticas**. A confirmação local autoriza a tarefa programada do ChatGPT a analisar, preparar, testar e publicar pequenas melhorias no próprio repositório Luna, sem nova confirmação para cada mudança. A tarefa do ChatGPT deve estar configurada separadamente para consultar a fila privada HelioConde/luna-control a cada hora. Sem essa tarefa, os pedidos ficam na fila.
+
+Enquanto a ponte está ativa, a Luna cria no máximo um pedido por dia (título LUNA REVIEW), com versão, porcentagem livre do disco, contagens agregadas de apps/projetos, indicador Windows MCP e atualização automática. Nenhum caminho, arquivo, nome de projeto, log bruto, credencial, captura ou conteúdo pessoal é incluído. A autorização remota é um prazo de cinco minutos renovado a cada dois minutos em um pedido aberto; sem renovação, não deve haver novas alterações. Desmarcar o modo ou a atualização automática tenta fechar o pedido na próxima consulta; se a ponte for encerrada ou estiver sem rede, a autorização expira. Operações já iniciadas e mudanças já publicadas não são revertidas.
+
+O ChatGPT pode preparar uma pequena alteração em branch separada, publicar PR, acrescentar testes e verificar o CI antes de mesclar, somente para melhorias de interface sem mudança de permissões, diagnósticos agregados e documentação/testes. A autorização deve ser conferida antes de cada escrita e do merge. Não permite alterar o próprio mecanismo de consentimento, comunicação, atualização, permissões, ferramentas de execução ou CI; nem acessar outro projeto ou modificar diretamente o PC. O atualizador v0.5 instala commits de main que passaram nos testes. Alterações de segurança ou ampliação de acesso exigem revisão e autorização separadas. O botão não concede acesso total equivalente ao de um agente local.
 
 ## Ferramentas disponíveis ao ChatGPT
 
@@ -126,7 +134,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 
 - [x] Ponte restrita e consultas básicas.
 - [x] Painel local, histórico e parada persistente.
-- [ ] Validar comunicação real ChatGPT Web ↔ Windows do usuário.
+- [x] Comunicação de status real ChatGPT Web ↔ Windows validada (issue privada #1).
 - [x] Adaptador direto Windows MCP e captura local (testes simulados).
 - [ ] Validar Windows MCP real e criar transporte seguro de imagens.
 - [ ] Ações gráficas autorizadas.
@@ -134,6 +142,8 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
 - [ ] Validar atualização e reinício completos em Windows real.
+- [x] Pedido automático de melhorias com consentimento renovável (v0.6); validação integrada pendente.
+- [ ] Canal autenticado para acesso amplo ao PC, com confirmação e revogação independentes.
 - [ ] Inicialização automática opcional, visível e revogável.
 
 ## Testes
