@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.4
+# ChatGPT Web — protocolo Luna v0.8
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -13,10 +13,21 @@ ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
 9. Para consultar janelas de aplicativos cadastrados no Windows MCP: {"v":1,"action":"window_status"}. Retorna apenas contagens por alias, sem conteúdo ou títulos.
 
-O modo remoto não aceita comandos livres, caminhos, prompts para agentes intermediários, arquivos de terceiros ou controle de tela nesta versão. O usuário configura os aliases localmente. Não inclua dados privados nas issues. Uma issue é reivindicada uma vez; uma tarefa interrompida pode não receber resultado.
+O protocolo básico (título LUNA) não aceita comandos livres, caminhos, prompts para agentes intermediários ou controle de tela. O usuário configura os aliases localmente. Não inclua dados privados nas issues. Uma issue é reivindicada uma vez; uma tarefa interrompida pode não receber resultado.
 
 Parada de emergência: interrompa pelo painel. O marcador STOP impede iniciar novos trabalhos nas versões atualizadas. Não libera o acesso automaticamente nem cancela operações já iniciadas.
 
 MCP local opcional: integracoes/luna_status_mcp.py é uma ferramenta stdio somente leitura. Não exponha o servidor diretamente na internet. MCP remoto direto com ChatGPT ainda não implementado.
 
 Capturas da tela principal podem ser realizadas localmente pelo painel, após confirmação. Revise e anexe o PNG manualmente ao ChatGPT se desejar; a fila não transporta imagens.
+
+## Teste do acesso ampliado (v0.8)
+
+Use o protocolo separado `LUNA WORKSPACE`. Marque **Acesso ampliado (enquanto ativo)** no painel e confirme o disco C: com exclusões ou uma pasta específica. Para o primeiro teste, prefira uma pasta sem dados pessoais.
+
+1. Crie uma issue na fila privada com título exato `LUNA WORKSPACE` e corpo JSON sem cercas: `{"v":1,"action":"workspace_session"}`.
+2. Consulte a resposta `LUNA RESULT` e use o identificador de sessão somente enquanto a autorização estiver ativa.
+3. Faça uma listagem inicial substituindo SESSION pelo identificador: `{"v":1,"action":"workspace_list","session":"SESSION","path":""}`.
+4. Desmarque a caixa ou encerre a Luna para revogar. A sessão não tem limite de uma hora; precisa do painel ativo, e cada pedido ainda expira em três minutos. Reiniciar/atualizar exige nova autorização.
+
+Pedidos e respostas persistem na fila privada. O modo C: mantém exclusões de segurança, incluindo dados da Luna, sistema e perfis de outros usuários. Use caminhos relativos e não solicite segredos. Veja limites, ações e SHA-256 no [README](../README.md).
