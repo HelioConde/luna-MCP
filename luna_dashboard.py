@@ -7,6 +7,8 @@ import luna_media_selftest as media_selftest
 import luna_update_resume as update_resume
 import luna_update_audit as update_audit
 import luna_graphics as graphics
+import luna_remote_auth as remote
+import luna_remote_tunnel as tunnel
 import time
 import argparse
 import json
@@ -39,9 +41,11 @@ class Dashboard:
         self.resume_worker = False
         self.update_workspace_root = None
         self.exit_code = 0
+        self.remote_proc = None
         workspace.revoke(STATE)
         transfer.revoke(STATE)
         graphics.revoke(STATE)
+        self.stop_remote()
         try:
             with instance_lock(STATE):
                 clear_update_pause(STATE)
@@ -61,7 +65,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.14", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.15", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -110,6 +114,20 @@ class Dashboard:
         self.graphics_text = tk.StringVar(value="Desativado | Requer autorizacao local especifica")
         tk.Label(graphics_row, textvariable=self.graphics_text, fg=ACCENT, bg=BG,
                  wraplength=485, justify="left").pack(side="left", fill="x", expand=True)
+        remote_row = tk.Frame(root, bg=BG)
+        remote_row.pack(fill="x", padx=22, pady=(0, 10))
+        self.remote_var = tk.BooleanVar(value=False)
+        self.remote_button = ttk.Checkbutton(remote_row, text="ChatGPT direto (MCP remoto)",
+                                             variable=self.remote_var, command=self.toggle_remote)
+        self.remote_button.pack(side="left", padx=(0, 8))
+        self.remote_approve = ttk.Button(remote_row, text="Autorizar", command=lambda: self.approve_remote(True))
+        self.remote_approve.pack(side="left", padx=(0, 4))
+        self.remote_deny = ttk.Button(remote_row, text="Recusar", command=lambda: self.approve_remote(False))
+        self.remote_deny.pack(side="left", padx=(0, 4))
+        ttk.Button(remote_row, text="Copiar URL", command=self.copy_remote_url).pack(side="left", padx=(0, 10))
+        self.remote_text = tk.StringVar(value="Desativado | Somente leitura | Requer Autorizar a cada conexao")
+        tk.Label(remote_row, textvariable=self.remote_text, fg=ACCENT, bg=BG,
+                 wraplength=330, justify="left").pack(side="left", fill="x", expand=True)
         transfer_row = tk.Frame(root, bg=BG)
         transfer_row.pack(fill="x", padx=22, pady=(0, 10))
         self.offer_button = ttk.Button(transfer_row, text="Oferecer arquivo", command=lambda: self.start_transfer("send"))
@@ -263,6 +281,67 @@ class Dashboard:
                 str(exc) if isinstance(exc, graphics.GraphicsError)
                 else "Nao foi possivel ativar o controle.")
 
+    def toggle_remote(self):
+        if not self.remote_var.get():
+            self.stop_remote()
+            return
+        try:
+            if (not self.worker or self.worker.poll() is not None or self.update_phase is not None
+                    or stopped(STATE)):
+                raise remote.RemoteAuthError("Inicie a ponte e aguarde a manutencao.")
+            pid = self.worker.pid
+            if not messagebox.askyesno("Autorizar ChatGPT direto",
+                "Publicar a Luna na internet pelo Tailscale Funnel para o ChatGPT Web conectar direto "
+                "(MCP remoto)? Somente leitura: status e o arquivo oferecido no painel. Cada conexao "
+                "nova exige clicar em Autorizar aqui; confira o ID do conector com o do seu plugin no "
+                "ChatGPT. Robos da internet vao achar o endereco: nunca autorize um pedido que voce "
+                "nao iniciou. Duracao maxima: 8 horas. Desmarcar, fechar a Luna, atualizar ou usar "
+                "PARADA DE EMERGENCIA revoga.\n\nDeseja ativar agora?"):
+                self.remote_var.set(False)
+                return
+            if not self.worker or self.worker.pid != pid or self.worker.poll() is not None or stopped(STATE):
+                raise remote.RemoteAuthError("A ponte mudou. Autorize novamente.")
+            remote.grant(STATE, pid, tunnel.public_url())
+            python = ROOT / ".venv" / "Scripts" / "python.exe"
+            self.remote_proc = subprocess.Popen(
+                [str(python if python.is_file() else sys.executable), "-u", str(ROOT / "integracoes" / "luna_remote_mcp.py")],
+                cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                shell=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            tunnel.enable(remote.PORT)
+            self.remote_var.set(True)
+        except (OSError, ValueError, tunnel.TunnelError) as exc:
+            self.stop_remote()
+            self.remote_var.set(False)
+            messagebox.showerror("ChatGPT direto", str(exc) if isinstance(exc, (remote.RemoteAuthError, tunnel.TunnelError))
+                                 else "Nao foi possivel ativar.")
+
+    def stop_remote(self):
+        """Fail closed: session, Funnel and server all go, whatever state they are in."""
+        try:
+            remote.revoke(STATE)
+        except OSError:
+            pass
+        tunnel.disable(remote.PORT)
+        proc, self.remote_proc = self.remote_proc, None
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    def approve_remote(self, approve):
+        request = remote.pending(STATE)
+        # Only the request the user saw on screen may be decided.
+        if request and request["id"] == getattr(self, "remote_shown", None):
+            remote.decide(STATE, request["id"], approve)
+
+    def copy_remote_url(self):
+        session = remote.active(STATE)
+        if session:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(session["public_url"] + "/mcp")
+
     def start_transfer(self, mode):
         try:
             if not self.worker or self.worker.poll() is not None or self.update_phase is not None or stopped(STATE):
@@ -318,6 +397,7 @@ class Dashboard:
             if target:
                 graphics.revoke(STATE)
                 self.graphics_var.set(False)
+                self.stop_remote()
             self.update_text.set("Aplicando atualizacao..." if target else "Consultando GitHub...")
             self.root.after(500, self.poll_update)
         except (OSError, ValueError):
@@ -411,6 +491,7 @@ class Dashboard:
         if restart:
             # Graphical control NEVER survives an update, even if workspace does.
             graphics.revoke(STATE)
+            self.stop_remote()
             # Only an updater-confirmed successful restart may carry a one-use
             # workspace scope. Ordinary restarts have no access handoff.
             try:
@@ -506,6 +587,7 @@ class Dashboard:
             workspace.revoke(STATE)
             transfer.revoke(STATE)
             graphics.revoke(STATE)
+            self.stop_remote()
             if self.capture and self.capture.poll() is None:
                 self.capture.terminate()
             if self.worker and self.worker.poll() is None:
@@ -607,6 +689,7 @@ class Dashboard:
             self.graphics_text.set("ATIVO | Desktop e todos os programas | Restam " + str(remaining) + " s")
         else:
             self.graphics_text.set("Desativado | Controle separado do acesso ampliado")
+        self.refresh_remote(running and not busy and not stopped(STATE))
         if session:
             self.workspace_text.set("ATIVO | Ate desativar ou fechar a Luna | " + session["root"])
         else:
@@ -701,6 +784,31 @@ class Dashboard:
             pass
         self.root.after(1500, self.refresh)
 
+    def refresh_remote(self, available):
+        link = None
+        if self.remote_var.get():
+            try:
+                link = remote.renew(STATE)
+            except OSError:
+                pass
+            if not link or not self.remote_proc or self.remote_proc.poll() is not None:
+                self.stop_remote()
+                link = None
+        self.remote_var.set(bool(link))
+        self.remote_button.configure(state="normal" if link or available else "disabled")
+        request = remote.pending(STATE) if link else None
+        self.remote_shown = request["id"] if request else None
+        self.remote_approve.configure(state="normal" if request else "disabled")
+        self.remote_deny.configure(state="normal" if request else "disabled")
+        if request:
+            self.remote_text.set("PEDIDO DE CONEXAO | " + request["client_name"] + " | conector "
+                                 + request["connector"] + " | Autorize so se foi voce")
+        elif link:
+            left = max(0, int(link["deadline"] - time.time()))
+            self.remote_text.set("ATIVO | " + link["public_url"] + "/mcp | Restam %dh%02d" % (left // 3600, left % 3600 // 60))
+        else:
+            self.remote_text.set("Desativado | Somente leitura | Requer Autorizar a cada conexao")
+
     def close(self):
         if self.update_phase is not None:
             messagebox.showinfo("Luna", "Aguarde a verificacao/manutencao concluir. A parada de emergencia continua disponivel.")
@@ -714,6 +822,7 @@ class Dashboard:
             workspace.revoke(STATE)
             transfer.revoke(STATE)
             graphics.revoke(STATE)
+            self.stop_remote()
         except OSError:
             messagebox.showwarning("Luna", "Nao foi possivel remover a sessao local; ela expira automaticamente.")
         self.root.destroy()

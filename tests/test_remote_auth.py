@@ -99,23 +99,21 @@ class RemoteAuthTests(unittest.TestCase):
         self.start("a", now=1000)
         self.assertEqual(remote.pending(self.state, now=1000)["connector"], "X")
 
-    def test_click_on_replaced_request_is_ignored(self):
-        first = self.start("a", now=1000)
-        second = self.start("a", now=1001)
-        remote.decide(self.state, first, True, now=1002)
-        self.assertEqual(remote.poll_authorization(self.state, second, now=1003), ("waiting", None))
-
     def test_denied(self):
         rid = self.start("a", now=1000)
         remote.decide(self.state, rid, False, now=1001)
         self.assertEqual(remote.poll_authorization(self.state, rid, now=1002), ("denied", None))
         self.assertIsNone(remote.pending(self.state, now=1002))
 
-    def test_new_pending_replaces_old(self):
+    def test_live_pending_blocks_new_request(self):
         first = self.start("a", now=1000)
-        second = self.start("a", now=1001)
-        self.assertEqual(remote.poll_authorization(self.state, first, now=1002), ("expired", None))
-        self.assertEqual(remote.pending(self.state, now=1002)["id"], second)
+        remote.register_client(self.state, client("b"), now=1001)
+        with self.assertRaises(remote.RemoteAuthError):
+            remote.start_authorization(self.state, "b", params(), now=1001)
+        self.assertEqual(remote.pending(self.state, now=1002)["id"], first)
+        remote.decide(self.state, first, False, now=1003)
+        remote.poll_authorization(self.state, first, now=1003)
+        self.assertIsNotNone(remote.start_authorization(self.state, "b", params(), now=1004))
 
     def test_new_client_approval_revokes_previous_tokens(self):
         old = self.connect("a", now=1000)

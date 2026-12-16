@@ -1,4 +1,4 @@
-"""Luna MCP v0.14: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.15: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -17,12 +17,13 @@ import luna_selftest as selftest
 import luna_media_selftest as media_selftest
 import luna_update_audit as update_audit
 import luna_graphics as graphics
+import luna_remote_auth as remote
 import luna_wininput as native_input
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -80,7 +81,8 @@ def status(state=None):
     current = workspace.active(state, os.getpid())
     result = {"online": True, "system": platform.system(), "version": VERSION,
               **disk_summary(), "expanded_access_active": bool(current),
-              "graphics_active": bool(graphics.active(state, os.getpid()))}
+              "graphics_active": bool(graphics.active(state, os.getpid())),
+              "remote_mcp_active": bool(remote.active(state))}
     last = update_audit.read(state)
     if last is not None:
         result["last_update_access"] = last
@@ -302,6 +304,7 @@ def run_loop(gh, cfg, args):
             if transfer.active(STATE, os.getpid()):
                 transfer.revoke(STATE)
             graphics.revoke(STATE)
+            remote.revoke(STATE)
         except OSError:
             pass
         write_health(STATE, "stopped")

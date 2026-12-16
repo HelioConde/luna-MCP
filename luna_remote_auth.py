@@ -182,6 +182,10 @@ def start_authorization(state, client_id, params, now=None):
     _, store = _store(state, now)
     if store is None or client_id not in store["clients"]:
         raise RemoteAuthError("Canal remoto inativo.")
+    live = _live_pending(store, None, now)
+    # Never swap the request the user may be looking at; a denied one frees the slot at once.
+    if live and _decision(state, live["id"]) is not False:
+        raise RemoteAuthError("Ja existe um pedido de conexao aguardando no PC.")
     rid = secrets.token_hex(16)
     store["pending"] = {"id": rid, "client_id": client_id, "params": params, "created": now}
     _decision_file(state).unlink(missing_ok=True)
