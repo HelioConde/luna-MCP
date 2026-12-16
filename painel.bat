@@ -1,4 +1,8 @@
 @echo off
 cd /d "%~dp0"
-py -3 luna_dashboard.py
+if exist ".venv\Scripts\python.exe" (
+    ".venv\Scripts\python.exe" luna_dashboard.py
+) else (
+    py -3 luna_dashboard.py
+)
 pause
