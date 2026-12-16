@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.14
+# ChatGPT Web — protocolo Luna v0.15
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -84,3 +84,12 @@ Esta funcionalidade nao prova que o Windows MCP, transferencia de arquivos pesso
 - Para tecla individual: `{"v":1,"action":"graphics_key","session":"SESSION","key":"enter"}`. Teclas disponiveis: enter, tab, escape, backspace, up, down, left, right, home, end, page_up e page_down. Combinacoes de teclas, comandos de terminal, captura automatica, elevacao de privilegios e atalhos de sistema nao fazem parte deste recurso.
 
 A acao de status `LUNA` indica `graphics_active` como verdadeiro ou falso sem publicar a sessao. Cada pedido e revalidado quanto ao autor, ID do repositorio, identificador de sessao, prazo e parada de emergencia. Um pedido grafico deve ser criado **depois** da autorizacao local e tem prazo de ate 120 segundos. O nome da acao, suas coordenadas e textos ficam armazenados na fila GitHub privada mesmo apos a issue ser fechada: **nao use para digitar senhas, dados bancarios ou segredos**. A Luna nao observa a tela automaticamente e uma resposta de clique nao prova visualmente que a operacao desejada aconteceu. Teste real no Windows ainda pendente.
+
+## ChatGPT direto pelo MCP remoto (v0.15)
+
+1. No painel, com a ponte iniciada, marque **ChatGPT direto (MCP remoto)** e confirme. Use **Copiar URL** (`https://<seu-pc>.<tailnet>.ts.net/mcp`).
+2. No ChatGPT Web: **Configuracoes → Plugins**, criar plugin com essa URL e autenticacao **OAuth** (sem Client ID/Secret). A URL e fixa: o plugin e criado uma vez e reconectado depois.
+3. Ao conectar, a pagina mostra "Aguardando aprovacao no PC". No painel aparece **PEDIDO DE CONEXAO** com o ID do conector: confira com o ID na URL do plugin e clique **Autorizar**.
+4. Na conversa, ative o plugin **Luna** e peca, por exemplo, `luna_status`.
+
+Ferramentas: `luna_status` (inclui `remote_mcp_active`), `luna_transfer_info`, `luna_read_file_chunk` e `luna_view_approved_image`, todas de leitura e limitadas ao arquivo oferecido no painel. A acao `status` da fila tambem informa `remote_mcp_active`. A conexao cai ao desmarcar, fechar a Luna, usar a parada de emergencia, atualizar ou apos 8 horas; reconecte e autorize de novo. O painel registra conexoes e chamadas (sem conteudo) em `%LOCALAPPDATA%\LunaMCP\REMOTE_MCP_LOG.jsonl`.

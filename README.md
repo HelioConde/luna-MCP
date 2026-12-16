@@ -1,4 +1,4 @@
-# LUNA MCP — v0.14
+# LUNA MCP — v0.15
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -198,7 +198,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Servidor stdio MCP experimental de leitura e imagens.
 - [x] Controle grafico temporario (5 minutos) com autorizacao local independente para clicar em qualquer ponto da tela e digitar na janela em foco (v0.14; teste real no Windows pendente).
 - [x] Consultas e edição de textos em pasta ou disco C: com exclusões, enquanto a caixa e o painel estiverem ativos (v0.8; teste real pendente).
-- [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
+- [x] Transporte MCP remoto autenticado: ChatGPT Web direto via Tailscale Funnel + OAuth com aprovacao no painel, somente leitura (v0.15; conexao real validada com prototipo em 16/12/2026; versao final pendente de teste real).
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
 - [ ] Validar atualização e reinício completos em Windows real (incluindo retomada de acesso ampliado v0.11 → v0.12).
 - [x] Handoff de acesso ampliado apenas em atualizações automáticas bem-sucedidas (v0.11; Windows real pendente).
@@ -226,6 +226,17 @@ O painel agora tem uma permissao separada **Controle total da tela (5 min)**. A 
 O protocolo usa `LUNA GRAPHICS` na fila privada, com comandos limitados `graphics_session`, `graphics_move`, `graphics_click`, `graphics_type` e `graphics_key`. Coordenadas sao em pixels fisicos do desktop virtual e podem ser negativas em multiplos monitores. A consulta `status` informa apenas `graphics_active`. O texto digitado fica registrado no GitHub privado; nao insira senhas, credenciais ou informacoes sensiveis. A confirmacao do Windows de envio de entrada **nao** comprova que o clique produziu o efeito esperado na interface.
 
 **Pendente:** validacao real no Windows, com usuario aprovando o escopo localmente e conferindo acao e revogacao. O CI valida apenas codigo e simulacoes. Veja `docs/CHATGPT.md` para o protocolo.
+
+## Atualizacao v0.15 — ChatGPT direto (MCP remoto)
+
+O painel tem a opcao **ChatGPT direto (MCP remoto)**. Ligada, a Luna publica um servidor MCP (Streamable HTTP) pelo **Tailscale Funnel** em `https://<seu-pc>.<tailnet>.ts.net/mcp`, e o ChatGPT Web fala direto com o PC, sem a fila de Issues. A fila continua sendo o caminho padrao.
+
+- **Somente leitura:** `luna_status`, `luna_transfer_info`, `luna_read_file_chunk` e `luna_view_approved_image` (arquivo oferecido no painel). Mouse, teclado e acesso ampliado nao passam por este canal.
+- **Login OAuth proprio:** cada conexao nova abre uma pagina "Aguardando aprovacao no PC"; o painel mostra o pedido com o **ID do conector** (o mesmo da URL do plugin no ChatGPT) e os botoes **Autorizar**/**Recusar**. Robos varrem enderecos publicos em minutos: nunca autorize um pedido que voce nao iniciou.
+- **Limites:** sessao de no maximo 8 h; token de 1 h; um cliente conectado por vez; um pedido pendente por vez (3 min). So aceita retorno em `https://chatgpt.com/connector/oauth/<id>`.
+- **Revogacao:** desmarcar, fechar a Luna, parada de emergencia, atualizacao, ponte encerrada ou painel travado (45 s) apagam tokens, encerram o servidor e desligam o Funnel. Nada e restaurado depois.
+
+Requisitos: [Tailscale](https://tailscale.com/download/windows) instalado e logado, com HTTPS e Funnel habilitados na conta (o primeiro `tailscale funnel` mostra o link), e `.\preparar-mcp.bat` executado. No ChatGPT: **Configuracoes → Plugins**, criar plugin com a URL acima e autenticacao **OAuth**. Detalhes em `docs/CHATGPT.md`.
 
 ## Testes
 
