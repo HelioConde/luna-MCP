@@ -1,4 +1,4 @@
-# LUNA MCP — v0.6
+# LUNA MCP — v0.7
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -70,6 +70,32 @@ Enquanto a ponte está ativa, a Luna cria no máximo um pedido por dia (título 
 
 O ChatGPT pode preparar uma pequena alteração em branch separada, publicar PR, acrescentar testes e verificar o CI antes de mesclar, somente para melhorias de interface sem mudança de permissões, diagnósticos agregados e documentação/testes. A autorização deve ser conferida antes de cada escrita e do merge. Não permite alterar o próprio mecanismo de consentimento, comunicação, atualização, permissões, ferramentas de execução ou CI; nem acessar outro projeto ou modificar diretamente o PC. O atualizador v0.5 instala commits de main que passaram nos testes. Alterações de segurança ou ampliação de acesso exigem revisão e autorização separadas. O botão não concede acesso total equivalente ao de um agente local.
 
+## Acesso ampliado a uma pasta (v0.7)
+
+Este modo é independente das melhorias automáticas. Não equivale ao acesso total de um agente local e não concede terminal remoto irrestrito pela fila GitHub. A Luna exige o ID numérico do autor configurado e a fila privada oficial do proprietário.
+
+1. Inicie a ponte. Marque **Acesso ampliado (1 hora)**, escolha a pasta do projeto e confirme.
+2. A sessão expira após uma hora ou quando desativada, parada, ponte reiniciada ou atualizada. Reinicie a autorização manualmente para outra pasta. A alteração já feita não é desfeita.
+3. Pelo ChatGPT Web, crie uma issue privada com título exato LUNA WORKSPACE e corpo JSON sem cercas:
+
+```json
+{"v":1,"action":"workspace_session"}
+```
+
+A resposta devolve o identificador de sessão (vinculação temporal, não uma credencial de autenticação). Substitua SESSION pelo identificador. Todos os pedidos expiram após três minutos e são consumidos uma única vez.
+
+| Ação | Exemplo de corpo |
+|---|---|
+| Listar pasta | `{"v":1,"action":"workspace_list","session":"SESSION","path":""}` |
+| Ler texto | `{"v":1,"action":"workspace_read","session":"SESSION","path":"scripts/player.gd","offset":0}` |
+| Criar pasta | `{"v":1,"action":"workspace_mkdir","session":"SESSION","path":"scripts/novos"}` |
+| Criar novo texto | `{"v":1,"action":"workspace_write","session":"SESSION","path":"nota.md","expected_sha256":null,"text":"Teste"}` |
+| Atualizar trecho | `{"v":1,"action":"workspace_replace","session":"SESSION","path":"nota.md","expected_sha256":"HASH","old":"Teste","new":"Revisado"}` |
+
+Use caminhos relativos à pasta selecionada, com barras normais (/). Leia o arquivo antes de editar e use SHA-256 retornado; a Luna recusa alterações concorrentes detectadas ou trechos ambíguos. A leitura retorna até 4.000 caracteres por resposta e next_offset para a próxima parte; arquivos UTF-8 até 256 KiB. O envio de texto ou alteração é limitado pelo tamanho do pedido (5.000 caracteres) e do texto (3.500 bytes). A listagem é limitada a 100 entradas. Links simbólicos, junctions, reparse points, hard links, extensões binárias e nomes protegidos são recusados. Não há recuperação automática de versões; use Git no seu projeto.
+
+A fila privada armazena o pedido e a resposta inclusive depois de fechar a issue. Não selecione pastas que contenham senhas, dados pessoais ou outros segredos; filtros de nome não detectam todos os conteúdos sensíveis. Qualquer entidade que opere usando a identidade GitHub autorizada poderá enviar pedidos durante a sessão. Proteja essa conta. Este limite de pasta não é um sandbox do sistema operacional contra processos locais maliciosos ou alterações de caminho concorrentes. Não execute comandos contidos em arquivos lidos. A tarefa horária de melhorias não usa este modo. Acesso amplo ao PC, execução de terminal e ações gráficas exigirão transporte autenticado próprio.
+
 ## Ferramentas disponíveis ao ChatGPT
 
 Crie issues na fila privada com título LUNA e corpo JSON sem cercas de código:
@@ -138,7 +164,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Adaptador direto Windows MCP e captura local (testes simulados).
 - [ ] Validar Windows MCP real e criar transporte seguro de imagens.
 - [ ] Ações gráficas autorizadas.
-- [ ] Consultas e edição de arquivos explicitamente permitidos.
+- [x] Consultas e edição de textos em pasta autorizada por uma hora (v0.7; teste real pendente).
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
 - [ ] Validar atualização e reinício completos em Windows real.
