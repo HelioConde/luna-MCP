@@ -1,4 +1,4 @@
-"""Luna MCP v0.11: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.12: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -14,11 +14,12 @@ from luna_review import tick as review_tick
 import luna_workspace as workspace
 import luna_transfer as transfer
 import luna_selftest as selftest
+import luna_media_selftest as media_selftest
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -256,6 +257,12 @@ def run_loop(gh, cfg, args):
                             result = json.dumps({"error": "Sessao revogada, expirada ou nao autorizada; conteudo omitido."})
                     gh.finish(issue["number"], result)
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "reported")
+                # Do not delay processing user issues with a non-critical PNG probe.
+                if args.unattended and not args.once and not stopped(STATE) and not update_paused(STATE):
+                    try:
+                        media_selftest.tick(gh, cfg, STATE, os.getpid())
+                    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+                        print("Autoteste PNG: falha de consulta", type(exc).__name__, flush=True)
                 failures = 0
             except PermissionError:
                 raise

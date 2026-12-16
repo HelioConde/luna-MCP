@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.11
+# ChatGPT Web — protocolo Luna v0.12
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -47,3 +47,13 @@ Tamanho máximo 1 MiB. Nunca envie comandos, executáveis, senhas ou conteúdo p
 Com **Acesso ampliado** ativo, a ponte cria uma issue **LUNA SELFTEST** contendo somente um arquivo sintético pequeno, relê os bytes e a integridade SHA-256, registra um comentário de confirmação e verifica a volta pela fila privada. O resultado é exibido no painel. Não há necessidade de usar **Oferecer arquivo** para esse teste.
 
 Esse autoteste **não** representa confirmação de entrega ao ChatGPT Web, imagem nativa, transporte MCP direto ou teste ponta a ponta do recurso de transferência manual. Sem acesso ampliado ativo ou com painel fechado, não são iniciados novos autotestes. O conteúdo artificial fica no histórico privado do GitHub após o fechamento da issue.
+
+## Autoteste de imagem gerada automaticamente (v0.12, etapa inicial)
+
+Com o acesso ampliado ja autorizado, a ponte tambem cria um PNG sintetico de 8 x 8 pixels, sem captura de tela nem leitura de arquivos do usuario. A imagem e enviada em Base64 por uma issue **LUNA MEDIA SELFTEST** na fila privada, depois relida e comparada byte a byte e por SHA-256. A Luna confere a confirmacao que ela mesma publicou, fecha a issue e registra o diagnostico separado em `media-selftest-state.json` na pasta de estado.
+
+O painel mostra **PNG OK / FALHOU / EM EXECUCAO / inativo**. Os autotestes de texto e imagem sao independentes, executam no inicio de cada nova sessao e no maximo uma vez a cada 30 minutos depois do sucesso (nova tentativa apos 5 minutos em falhas). Desativar o acesso ampliado, fechar o painel, atualizar ou acionar a parada impede novas transferencias.
+
+**Limite:** confirma somente o retorno pela fila GitHub, nao entrega de anexo nativo ao ChatGPT, MCP remoto ou envio automatico de arquivos pessoais. Arquivos pessoais e capturas continuam exigindo autorizacao de transferencia especifica. O conteudo sintetico permanece no historico privado das issues mesmo apos fechadas.
+
+A v0.12 tambem mostra no painel quando o acesso ampliado e restaurado e validado depois de uma atualizacao supervisionada. A restauracao real na passagem de v0.11 para v0.12 ainda deve ser observada no Windows; testes automatizados nao substituem essa verificacao.

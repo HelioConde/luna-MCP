@@ -3,6 +3,7 @@ import os
 import luna_workspace as workspace
 import luna_transfer as transfer
 import luna_selftest as selftest
+import luna_media_selftest as media_selftest
 import luna_update_resume as update_resume
 import argparse
 import json
@@ -56,7 +57,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.11", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.12", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -106,7 +107,9 @@ class Dashboard:
         self.transfer_text = tk.StringVar(value="Nenhum arquivo autorizado")
         tk.Label(root, textvariable=self.transfer_text, fg=ACCENT, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 4))
         self.selftest_text = tk.StringVar(value="Autoteste: requer acesso ampliado ativo")
-        tk.Label(root, textvariable=self.selftest_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
+        tk.Label(root, textvariable=self.selftest_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 4))
+        self.media_text = tk.StringVar(value="Autoteste PNG: requer acesso ampliado ativo")
+        tk.Label(root, textvariable=self.media_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -401,8 +404,17 @@ class Dashboard:
                 return
             # Creates a fresh leased session with a fresh nonce and new worker PID.
             workspace.create_session(STATE, scope, self.worker.pid)
+            restored = workspace.active(STATE, self.worker.pid)
+            if not restored or restored.get("root") != str(scope):
+                raise workspace.WorkspaceError("Restauracao do acesso nao confirmada.")
             self.workspace_var.set(True)
+            self.update_text.set("Atualizada | acesso ampliado restaurado automaticamente")
         except (OSError, ValueError):
+            # A failed verification must never leave an unconfirmed session behind.
+            try:
+                workspace.revoke(STATE)
+            except OSError:
+                pass
             self.workspace_var.set(False)
             self.update_text.set("Atualizada; acesso ampliado precisa ser autorizado novamente")
 
@@ -539,6 +551,22 @@ class Dashboard:
             self.selftest_text.set("Autoteste agendado | Inicia automaticamente com o acesso ampliado")
         else:
             self.selftest_text.set("Autoteste inativo | Requer acesso ampliado e Luna aberta")
+        media_diagnostic = media_selftest.read_state(STATE)
+        if session and media_diagnostic.get("session") == session["id"]:
+            media_status = media_diagnostic.get("status")
+            if media_status == "passed":
+                self.media_text.set("PNG OK | Imagem sintetica validada na fila GitHub | ChatGPT: nao verificado | "
+                                    + str(media_diagnostic.get("duration_seconds", "?")) + " s")
+            elif media_status == "failed":
+                self.media_text.set("PNG FALHOU | Nova tentativa automatica em 5 min | ChatGPT: nao verificado")
+            elif media_status == "running":
+                self.media_text.set("PNG EM EXECUCAO | Enviando e conferindo imagem sintetica")
+            else:
+                self.media_text.set("PNG aguardando nova verificacao")
+        elif session:
+            self.media_text.set("PNG agendado | Executa automaticamente com acesso ampliado ativo")
+        else:
+            self.media_text.set("PNG inativo | Requer acesso ampliado e Luna aberta")
         if not review_enabled(STATE):
             self.review_text.set("Desativadas")
         elif not auto_enabled(STATE) or stopped(STATE):
