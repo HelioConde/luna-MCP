@@ -1,4 +1,4 @@
-# LUNA MCP — v0.8
+# LUNA MCP — v0.9
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -6,7 +6,7 @@ Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única in
 
 ChatGPT Web → repositório privado de controle no GitHub → Luna no Windows → ferramentas locais autorizadas.
 
-A comunicação usa o conector GitHub e Issues. Não é uma integração MCP remota direta do ChatGPT. O servidor MCP local de status continua opcional, para desenvolvimento. A compatibilidade da integração direta com ChatGPT Web depende dos recursos da conta e ainda não foi validada.
+A comunicação usa o conector GitHub e Issues. Não é uma integração MCP remota direta do ChatGPT. A ponte consulta a fila a cada 10 segundos em repouso e 5 segundos durante uma sessão autorizada, além do tempo das chamadas de rede; falhas aumentam o intervalo. Isso não é streaming nem resposta automática garantida no chat. Um servidor MCP stdio local está disponível; a conexão direta a partir do ChatGPT Web ainda depende do suporte da conta e de um transporte autenticado.
 
 ## Instalação Windows
 
@@ -141,9 +141,28 @@ Para consultar janelas, adicione os aliases autorizados em windows_mcp.observed_
 
 Na fila privada, use título LUNA e corpo `{"v":1,"action":"window_status"}`. O resultado contém apenas o número de janelas visíveis por alias cadastrado, sem títulos, identificadores ou conteúdo. Se a versão instalada devolver formato incompatível, a consulta retorna erro, nunca a resposta bruta. O desktop deve estar desbloqueado.
 
-No painel, **Capturar PNG** solicita consentimento para captura da tela principal e permite escolher um novo arquivo local. Revise a imagem antes de compartilhá-la manualmente no ChatGPT. Não há envio automático de imagens pela fila, nem ferramenta remota de captura nesta versão.
+No painel, **Capturar PNG** solicita consentimento para captura da tela principal e permite escolher um novo arquivo local. Revise a imagem antes de compartilhá-la manualmente no ChatGPT. Para compartilhar uma imagem específica pela fila, use **Oferecer arquivo** após revisar a captura. Não há ferramenta remota de captura automática.
 
 O adaptador usa as ferramentas documentadas window_management e screenshot_control do projeto externo. Não há controle de teclado/mouse nem execução arbitrária de ferramentas MCP. Os testes simulam respostas do servidor; a compatibilidade binária e captura real precisam de validação em Windows.
+
+## Comunicação e arquivos (v0.9)
+
+- **Oferecer arquivo**: selecione e confirme UM arquivo para o ChatGPT consultar pela fila privada.
+- **Receber arquivo**: selecione e confirme UM novo caminho de destino, sem sobrescrever outro arquivo.
+- Limite de 1 MiB; PNG, JPEG, WebP, GIF, PDF e texto UTF-8 (TXT, MD, CSV e JSON). A transmissão usa blocos Base64 de até 45 KiB de dados brutos e SHA-256. Não há execução, descompactação ou abertura automática do conteúdo. A validação de assinatura de formato não é antivírus.
+- A oferta é revogável pelo painel, parada, encerramento ou manutenção. Uma nova oferta substitui a anterior. Não depende de acesso ampliado ao disco. Conteúdos transmitidos permanecem no histórico privado do GitHub; não compartilhe segredos. Cancelar não apaga dados já transmitidos nem arquivos concluídos.
+- Consulte [o protocolo de transferência](docs/CHATGPT.md). O conector pode limitar o tamanho do resultado; arquivos devem ser reconstruídos localmente ou por uma ferramenta que suporte os blocos. Não há anexos nativos no chat pela fila GitHub.
+
+### MCP direto (local, experimental)
+
+Se desejar testar com um cliente MCP stdio autorizado, execute na raiz, depois de preparar o ambiente opcional:
+
+```powershell
+.\preparar-mcp.bat
+.\.venv\Scripts\python.exe integracoes\luna_direct_mcp.py
+```
+
+O servidor expõe consultas de status, metadados, leitura em blocos e imagem PNG/JPEG nativa MCP, somente de arquivo oferecido localmente. Não abre porta, não concede acesso ao disco e não recebe arquivos via MCP nesta versão. Para ChatGPT Web é necessário um transporte remoto autenticado oficialmente suportado (por exemplo, túnel seguro MCP quando disponível), uma conta compatível e configuração explícita. Não publique servidor local na internet. O ChatGPT Plus não tem garantia de acesso a aplicativos MCP personalizados completos; a fila privada permanece o caminho operacional.
 
 ## Segurança
 
@@ -162,7 +181,10 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Painel local, histórico e parada persistente.
 - [x] Comunicação de status real ChatGPT Web ↔ Windows validada (issue privada #1).
 - [x] Adaptador direto Windows MCP e captura local (testes simulados).
-- [ ] Validar Windows MCP real e criar transporte seguro de imagens.
+- [ ] Validar Windows MCP real e a transferência no PC.
+- [x] Protocolo de transferência localmente autorizado de imagens e arquivos pela fila (v0.9; validação real pendente).
+- [x] Consulta adaptativa da fila (5 segundos em sessão ativa; não é comunicação em tempo real).
+- [x] Servidor stdio MCP experimental de leitura e imagens.
 - [ ] Ações gráficas autorizadas.
 - [x] Consultas e edição de textos em pasta ou disco C: com exclusões, enquanto a caixa e o painel estiverem ativos (v0.8; teste real pendente).
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
