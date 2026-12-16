@@ -5,5 +5,11 @@
     "notepad": "C:\\Windows\\System32\\notepad.exe"
   },
   "projects": {},
-  "unattended_apps": []
+  "unattended_apps": [],
+  "windows_mcp": {
+    "enabled": false,
+    "server_exe": "C:\\Tools\\windows-mcp\\Sbroenne.WindowsMcp.exe",
+    "sha256": "",
+    "observed_apps": {}
+  }
 }
