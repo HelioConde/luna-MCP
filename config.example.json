@@ -9,5 +9,7 @@
     "node_exe": "C:\\Program Files\\nodejs\\node.exe",
     "entrypoint": "C:\\CAMINHO\\openclaw.mjs",
     "agent": "main"
-  }
+  },
+  "projects": {},
+  "unattended_apps": []
 }
