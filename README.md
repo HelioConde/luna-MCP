@@ -1,4 +1,4 @@
-# LUNA MCP — v0.1
+# LUNA MCP — v0.2
 
 Assistente pessoal Windows inspirado no JARVIS. Esta versão combina uma ponte privada via GitHub, integração opcional com OpenClaw e um servidor MCP local de status. O controle de interface é fornecido pelo projeto externo Windows MCP, não reimplementado.
 
@@ -7,8 +7,10 @@ Assistente pessoal Windows inspirado no JARVIS. Esta versão combina uma ponte p
 | Componente | Estado |
 |---|---|
 | Ponte GitHub privada | Implementada; conexão real pendente |
-| Status remoto básico | Implementado |
-| Abertura de aplicativo cadastrado | Implementada, com confirmação local |
+| Status remoto básico | Implementado, incluindo espaço livre em disco |
+| Consulta de projetos Git cadastrados | Implementada; somente contagem de alterações rastreadas |
+| Modo remoto restrito | Implementado; consultas e aplicativos pré-autorizados |
+| Abertura de aplicativo cadastrado | Implementada; confirmação local ou pré-autorização explícita |
 | Envio de tarefa ao OpenClaw | Adaptador implementado; requer instalação e teste |
 | Windows MCP (mouse, teclado, tela) | Script de registro fornecido; requer instalação e teste |
 | Servidor MCP de status | Código fornecido; teste de protocolo pendente |
@@ -38,7 +40,8 @@ Autorize o plugin GitHub do ChatGPT a acessar a fila privada. Não use o reposit
 ```powershell
 .\configurar.ps1
 py -3 -m unittest discover -s tests -v
-.\iniciar.bat
+.\diagnostico.bat
+.\iniciar-remoto.bat
 ```
 
 Caso a política de execução bloqueie o script, leia e revise o arquivo; não desabilite a política globalmente. É possível configurar manualmente: copie config.example.json para %LOCALAPPDATA%\LunaMCP\config.json e preencha repository e allowed_author.
@@ -50,6 +53,29 @@ Para o primeiro teste, crie uma issue com título LUNA e corpo exatamente:
 ```
 
 Veja [guia ChatGPT](docs/CHATGPT.md). A resposta aparece nos comentários da issue. O agente local exige que o autor tenha o login configurado.
+
+## Modo remoto restrito (v0.2)
+
+`iniciar-remoto.bat` funciona sem prompts locais. Por padrão, somente consultas são permitidas; aplicações precisam ser pré-autorizadas no arquivo local de configuração. `iniciar.bat` conserva o modo interativo original.
+
+No arquivo **%LOCALAPPDATA%\LunaMCP\config.json**, adicione opcionalmente os campos abaixo (exemplo de valores, não copie caminhos sem verificar):
+
+```json
+{
+  "projects": {"jogo": "D:\\Projetos\\Jogo"},
+  "unattended_apps": []
+}
+```
+
+Preserve os outros campos existentes. Para permitir a abertura remota de um aplicativo, adicione seu alias previamente cadastrado em apps à lista unattended_apps. Deixe a lista vazia se desejar apenas consultas. Não cadastre interpretadores, instaladores, gerenciadores de credenciais ou programas que executem ações sensíveis ao iniciar.
+
+Exemplos de corpo de issue com título LUNA:
+
+- `{"v":1,"action":"capabilities"}` — lista aliases e permissões sem caminhos locais.
+- `{"v":1,"action":"project_status","project":"jogo"}` — contagem de alterações Git rastreadas; não inclui nomes de arquivos, conteúdo, arquivos não rastreados ou submódulos.
+- `{"v":1,"action":"open_app","app":"notepad"}` — abre aplicativo somente quando autorizado.
+
+Pedidos de abertura ou envio ao OpenClaw com mais de 15 minutos são recusados. Use o modo interativo para OpenClaw; o modo remoto não aceita prompts livres para agentes. Não é necessário manter uma janela de confirmação aberta para consultas, mas o computador precisa estar ligado e a ponte em execução.
 
 ## 2. Aproveitar OpenClaw
 
@@ -85,7 +111,7 @@ No cliente MCP, configure transporte stdio, executável Python absoluto da venv 
 ## Segurança e limites
 
 - Fila obrigatoriamente privada, separada do código; origem e JSON estritos, sem shell remoto arbitrário.
-- Status básico automático; abertura e envio ao OpenClaw exigem consentimento local. A resposta bruta exige consentimento adicional.
+- Status e consultas cadastradas são automáticos. Abertura exige confirmação local ou pré-autorização explícita em modo remoto restrito. OpenClaw e publicação da resposta bruta exigem consentimento local.
 - SQLite local impede reexecução da mesma issue; falhas após reivindicação não são reexecutadas automaticamente.
 - Não há acesso a arquivos, captura de tela ou controle de teclado exposto pela fila nesta versão.
 - O usuário deve revisar e restringir as ferramentas e agentes do OpenClaw; a Luna não é um sandbox.
@@ -97,4 +123,4 @@ No cliente MCP, configure transporte stdio, executável Python absoluto da venv 
 
 `py -3 -m unittest discover -s tests -v`
 
-A suíte inclui validação de origem, rejeição de comandos arbitrários, JSON inválido, reexecução, repositórios públicos e alteração de identidade da fila. GitHub Actions foi configurado para testar em Linux e Windows. Nenhum teste de integração real com o PC foi realizado ainda.
+A suíte inclui validação de origem, rejeição de comandos arbitrários, JSON inválido, reexecução, repositórios públicos, alteração de identidade da fila, expiração e permissões do modo remoto. GitHub Actions foi configurado para testar em Linux e Windows. Nenhum teste de integração real com o PC foi realizado ainda.
