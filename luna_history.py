@@ -110,3 +110,14 @@ def read_health(state, pid, max_age=45):
         return data["stage"] if data["stage"] in ("connected", "error", "stopped") else "unknown"
     except (OSError, ValueError, KeyError, TypeError):
         return "unknown"
+
+def update_paused(state):
+    return (Path(state) / "UPDATE_PAUSE").exists()
+
+def request_update_pause(state):
+    state = Path(state)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "UPDATE_PAUSE").touch(exist_ok=True)
+
+def clear_update_pause(state):
+    (Path(state) / "UPDATE_PAUSE").unlink(missing_ok=True)
