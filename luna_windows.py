@@ -7,7 +7,6 @@ import os
 import re
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 ALLOWED_TOOLS = {"window_management", "screenshot_control"}
 
@@ -21,7 +20,7 @@ def validate_desktop(cfg):
         path = d.get("server_exe")
         digest = d.get("sha256")
         if not isinstance(path, str) or not path or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
-            raise ValueError("Configure executavel e SHA256 oficial do Windows MCP.")
+            raise ValueError("Configure executavel verificado e SHA256 local do Windows MCP.")
     aliases = d.get("observed_apps", {})
     if not isinstance(aliases, dict) or any(
         not isinstance(k, str) or not re.fullmatch(r"[a-z0-9_-]{1,40}", k)
