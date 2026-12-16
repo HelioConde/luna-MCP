@@ -31,6 +31,8 @@ ROOT = Path(__file__).resolve().parent
 BG, PANEL, TEXT, MUTED, ACCENT = "#101822", "#172533", "#e4edf5", "#8ea6bd", "#61d5ee"
 
 class Dashboard:
+    remote_proc = None
+
     def __init__(self, root):
         self.root = root
         self.worker = None
