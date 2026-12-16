@@ -9,7 +9,7 @@ import sqlite3
 import subprocess
 import time
 from pathlib import Path
-from luna_history import open_history, record, stopped, instance_lock
+from luna_history import open_history, record, stopped, instance_lock, write_health
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
@@ -19,11 +19,13 @@ STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
 
 def load_config(path):
     cfg = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not REPO_PATTERN.fullmatch(cfg.get("repository", "")):
+    if not isinstance(cfg, dict):
+        raise ValueError("Configuracao deve ser um objeto JSON.")
+    if not isinstance(cfg.get("repository"), str) or not REPO_PATTERN.fullmatch(cfg["repository"]):
         raise ValueError("Configure repository owner/name.")
     if cfg["repository"].lower() == "helioconde/luna-mcp":
         raise ValueError("Use um repositorio privado separado do codigo.")
-    if not re.fullmatch(r"[A-Za-z0-9-]+", cfg.get("allowed_author", "")):
+    if not isinstance(cfg.get("allowed_author"), str) or not re.fullmatch(r"[A-Za-z0-9-]+", cfg["allowed_author"]):
         raise ValueError("Configure allowed_author.")
     validate_permissions(cfg)
     return cfg
@@ -177,7 +179,9 @@ def run_loop(gh, cfg, args):
     try:
         while not stopped(STATE):
             try:
-                for issue in reversed(gh.issues()):
+                issues = gh.issues()
+                write_health(STATE, "connected")
+                for issue in reversed(issues):
                     if stopped(STATE):
                         break
                     req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
@@ -205,6 +209,7 @@ def run_loop(gh, cfg, args):
             except PermissionError:
                 raise
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                write_health(STATE, "error")
                 print("Falha na fila:", type(exc).__name__)
                 if args.once:
                     return 1
@@ -217,6 +222,7 @@ def run_loop(gh, cfg, args):
     except KeyboardInterrupt:
         print("Luna desconectada.")
     finally:
+        write_health(STATE, "stopped")
         db.close()
     return 0
 
