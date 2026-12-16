@@ -1,4 +1,4 @@
-"""Luna MCP v0.4: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.5: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from luna_windows import validate_desktop, inspect_windows
-from luna_history import open_history, record, stopped, instance_lock, write_health
+from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
@@ -66,7 +66,7 @@ def claim(db, repo_id, issue_id):
     return cur.rowcount == 1
 
 def status():
-    return {"online": True, "system": platform.system(), "version": "0.4.0",
+    return {"online": True, "system": platform.system(), "version": "0.5.0",
             **disk_summary()}
 
 def executable(value):
@@ -175,24 +175,27 @@ def main():
         print("Parada ativa. Use o painel para liberar manualmente.")
         return 2
     with instance_lock(STATE):
+        if update_paused(STATE):
+            print("Manutencao em andamento. Abra o painel para recuperar se necessario.")
+            return 3
         return run_loop(gh, cfg, args)
 
 def run_loop(gh, cfg, args):
     db = open_history(STATE)
     print("Luna online. Ctrl+C encerra a ponte. Modo: " + ("remoto restrito" if args.unattended else "interativo"), flush=True)
     try:
-        while not stopped(STATE):
+        while not stopped(STATE) and not update_paused(STATE):
             try:
                 issues = gh.issues()
                 write_health(STATE, "connected")
                 for issue in reversed(issues):
-                    if stopped(STATE):
+                    if stopped(STATE) or update_paused(STATE):
                         break
                     req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
                     if req is None:
                         continue
                     gh.ensure_private()
-                    if stopped(STATE):
+                    if stopped(STATE) or update_paused(STATE):
                         break
                     if not claim(db, gh.repo_id, issue["id"]):
                         continue
@@ -220,7 +223,7 @@ def run_loop(gh, cfg, args):
             if args.once:
                 return 0
             for _ in range(20):
-                if stopped(STATE):
+                if stopped(STATE) or update_paused(STATE):
                     break
                 time.sleep(1)
     except KeyboardInterrupt:
