@@ -41,3 +41,9 @@ Pedidos e respostas persistem na fila privada. O modo C: mantém exclusões de s
 5. Cancele a transferência após terminar. Cada novo pedido expira em 3 minutos; o painel mantém a oferta enquanto estiver vivo. Não há anexos nativos no ChatGPT pela fila: os bytes são transportados via JSON privado. O servidor MCP stdio opcional retorna imagens PNG/JPEG nativas quando conectado a cliente compatível.
 
 Tamanho máximo 1 MiB. Nunca envie comandos, executáveis, senhas ou conteúdo pessoal não autorizado. Não há sobrescrita ou execução de arquivos. Em caso de revogação, dados já enviados continuam no histórico privado.
+
+## Autoteste automatico (v0.10)
+
+Com **Acesso ampliado** ativo, a ponte cria uma issue **LUNA SELFTEST** contendo somente um arquivo sintético pequeno, relê os bytes e a integridade SHA-256, registra um comentário de confirmação e verifica a volta pela fila privada. O resultado é exibido no painel. Não há necessidade de usar **Oferecer arquivo** para esse teste.
+
+Esse autoteste **não** representa confirmação de entrega ao ChatGPT Web, imagem nativa, transporte MCP direto ou teste ponta a ponta do recurso de transferência manual. Sem acesso ampliado ativo ou com painel fechado, não são iniciados novos autotestes. O conteúdo artificial fica no histórico privado do GitHub após o fechamento da issue.
