@@ -1,5 +1,7 @@
 """Luna's local Tk dashboard. No web server, no additional AI provider."""
 import os
+import time
+import luna_workspace as workspace
 import argparse
 import json
 import sqlite3
@@ -30,14 +32,15 @@ class Dashboard:
         self.update_target = None
         self.resume_worker = False
         self.exit_code = 0
+        workspace.revoke(STATE)
         try:
             with instance_lock(STATE):
                 clear_update_pause(STATE)
         except (OSError, RuntimeError):
             pass
         root.title("LUNA MCP | ChatGPT Web")
-        root.geometry("880x610")
-        root.minsize(680, 500)
+        root.geometry("880x650")
+        root.minsize(680, 535)
         root.configure(bg=BG)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -49,7 +52,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.6", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.7", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -81,6 +84,13 @@ class Dashboard:
         self.review_button.pack(side="left", padx=(0, 12))
         self.review_text = tk.StringVar(value="Desativadas")
         tk.Label(review_row, textvariable=self.review_text, fg=MUTED, bg=BG, wraplength=540, justify="left").pack(side="left", fill="x", expand=True)
+        workspace_row = tk.Frame(root, bg=BG)
+        workspace_row.pack(fill="x", padx=22, pady=(0, 10))
+        self.workspace_var = tk.BooleanVar(value=False)
+        self.workspace_button = ttk.Checkbutton(workspace_row, text="Acesso ampliado (1 hora)", variable=self.workspace_var, command=self.toggle_workspace)
+        self.workspace_button.pack(side="left", padx=(0, 12))
+        self.workspace_text = tk.StringVar(value="Desativado")
+        tk.Label(workspace_row, textvariable=self.workspace_text, fg=ACCENT, bg=BG, wraplength=520, justify="left").pack(side="left", fill="x", expand=True)
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -138,6 +148,39 @@ class Dashboard:
             self.review_var.set(review_enabled(STATE))
             messagebox.showerror("Luna", "Nao foi possivel alterar a preferencia de melhorias.")
 
+    def toggle_workspace(self):
+        if not self.workspace_var.get():
+            try:
+                workspace.revoke(STATE)
+            except OSError:
+                messagebox.showerror("Luna", "Nao foi possivel revogar. Use a parada de emergencia.")
+            return
+        try:
+            if not self.worker or self.worker.poll() is not None or self.update_phase is not None or stopped(STATE):
+                raise workspace.WorkspaceError("Inicie a ponte e aguarde a manutencao.")
+            worker_pid = self.worker.pid
+            cfg = load_config(STATE / "config.json")
+            if not workspace.supported(cfg):
+                raise workspace.WorkspaceError("O acesso ampliado exige a fila privada vinculada e o ID de autor verificado.")
+            chosen = filedialog.askdirectory(title="Escolher pasta de projeto autorizada", mustexist=True)
+            if not chosen:
+                self.workspace_var.set(False)
+                return
+            path = workspace.validate_root(chosen, STATE)
+            if not messagebox.askyesno("Autorizar acesso ampliado",
+                "Durante 1 hora, o ChatGPT podera listar, ler, criar e editar arquivos de texto nesta pasta sem confirmacao a cada acao. "
+                "Pedidos e respostas ficam na fila privada GitHub; nao autorize uma pasta com segredos. "
+                "Acoes ja efetuadas nao serao desfeitas ao desativar. Nao permite comandos de terminal, exclusao, nem outras pastas.\n\nPasta: " + str(path)):
+                self.workspace_var.set(False)
+                return
+            if not self.worker or self.worker.pid != worker_pid or self.worker.poll() is not None or self.update_phase is not None:
+                raise workspace.WorkspaceError("A ponte mudou. Ative novamente.")
+            workspace.create_session(STATE, path, worker_pid)
+            self.workspace_var.set(True)
+        except (OSError, ValueError) as exc:
+            self.workspace_var.set(False)
+            messagebox.showerror("Acesso ampliado", str(exc) if isinstance(exc, workspace.WorkspaceError) else "Nao foi possivel ativar.")
+
     def periodic_update(self):
         if auto_enabled(STATE) and not stopped(STATE):
             self.check_update()
@@ -188,6 +231,11 @@ class Dashboard:
                 return
             self.update_target = result.get("target")
             self.update_phase = "waiting"
+            try:
+                workspace.revoke(STATE)
+            except OSError:
+                self.finish_update("Nao foi possivel revogar acesso ampliado")
+                return
             self.resume_worker = bool(self.worker and self.worker.poll() is None)
             self.update_text.set("Nova versao aprovada; aguardando tarefas terminarem")
             if self.resume_worker:
@@ -252,6 +300,7 @@ class Dashboard:
             load_config(STATE / "config.json")
             STATE.mkdir(parents=True, exist_ok=True)
             with instance_lock(STATE):
+                workspace.revoke(STATE)
                 clear_update_pause(STATE)
                 if stopped(STATE):
                     if not messagebox.askyesno("Liberar parada", "Liberar a parada de emergencia e iniciar a ponte?"):
@@ -268,6 +317,7 @@ class Dashboard:
     def stop(self):
         try:
             set_stop(STATE)
+            workspace.revoke(STATE)
             if self.capture and self.capture.poll() is None:
                 self.capture.terminate()
             if self.worker and self.worker.poll() is None:
@@ -347,6 +397,14 @@ class Dashboard:
         self.auto_button.configure(state="disabled" if busy else "normal")
         self.check_button.configure(state="disabled" if busy else "normal")
         self.review_button.configure(state="disabled" if busy else "normal")
+        session = workspace.active(STATE, self.worker.pid) if running else None
+        self.workspace_var.set(bool(session))
+        self.workspace_button.configure(state="normal" if session or (running and not busy and not stopped(STATE)) else "disabled")
+        if session:
+            remaining = max(0, int(session["expires"] - time.time()))
+            self.workspace_text.set("ATIVO | " + str((remaining + 59)//60) + " min restantes | " + session["root"])
+        else:
+            self.workspace_text.set("Desativado | Somente pasta autorizada")
         if not review_enabled(STATE):
             self.review_text.set("Desativadas")
         elif not auto_enabled(STATE) or stopped(STATE):
@@ -394,6 +452,10 @@ class Dashboard:
             if not messagebox.askyesno("Fechar Luna", "Encerrar a ponte ou captura iniciada pelo painel e fechar?"):
                 return
             self.stop()
+        try:
+            workspace.revoke(STATE)
+        except OSError:
+            messagebox.showwarning("Luna", "Nao foi possivel remover a sessao local; ela expira automaticamente.")
         self.root.destroy()
 
 def main():
