@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m compileall -q luna_bridge.py luna_selftest.py luna_media_selftest.py luna_update_resume.py luna_tools.py luna_history.py luna_dashboard.py luna_windows.py luna_update.py luna_launcher.py integracoes tests
+      - run: python -m compileall -q luna_bridge.py luna_selftest.py luna_media_selftest.py luna_update_resume.py luna_update_audit.py luna_tools.py luna_history.py luna_dashboard.py luna_windows.py luna_update.py luna_launcher.py integracoes tests
       - run: python -m unittest discover -s tests -v
