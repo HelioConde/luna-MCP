@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.13
+# ChatGPT Web — protocolo Luna v0.14
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -70,3 +70,17 @@ Uma consulta ordinaria de `status` na fila privada retorna dois campos independe
 O registro `UPDATE_WORKSPACE_RESULT.json` contem somente estado e instante UTC. Nao grava nem envia raiz de pasta, token, PID ou identificador de sessao. Fechar o painel manualmente ou acionar parada continua revogando a autorizacao, mesmo quando o historico diz `restored`.
 
 Esta funcionalidade nao prova que o Windows MCP, transferencia de arquivos pessoais, interface grafica ou ChatGPT MCP direto estejam ativos. Para conferir a atualizacao real, compare o relatorio de `status` antes e depois de uma proxima atualizacao automatica, sem fechar manualmente o painel.
+
+## Controle de mouse e teclado em toda a area de trabalho (v0.14)
+
+**Autorizacao presencial obrigatoria:** inicie a ponte pelo painel e marque **Controle total da tela (5 min)**. Leia e confirme o aviso local. Esta autorizacao e **independente** de **Acesso ampliado** e permite mover o ponteiro e clicar em qualquer coordenada visivel do desktop virtual do Windows (incluindo barra de tarefas, desktop e janelas de programas), alem de digitar caracteres simples ou algumas teclas individuais no aplicativo atualmente em foco. O Windows pode impedir entrada em janelas elevadas e telas protegidas; a Luna nao tenta contornar isso.
+
+- A sessao dura no maximo **5 minutos** e so funciona enquanto o painel estiver aberto e a ponte estiver rodando. Desmarcar a caixa, fechar o painel, parar ou iniciar uma atualizacao revoga a sessao. **Nao e restaurada automaticamente apos atualizacao**.
+- Uma nova autorizacao local e necessaria para cada sessao; nao existe permissao permanente de teclado/mouse. A parada de emergencia bloqueia novos comandos, mas nao desfaz um clique ou uma tecla ja enviados.
+- Com o acesso ativado, crie uma issue na **fila privada** com titulo exato `LUNA GRAPHICS` e corpo JSON `{"v":1,"action":"graphics_session"}` para obter a sessao e as dimensoes de `desktop_bounds` (`x`, `y`, `width`, `height` em **pixels fisicos do desktop virtual**). Os monitores podem ter coordenadas negativas.
+- Para mover o mouse: `{"v":1,"action":"graphics_move","session":"SESSION","x":100,"y":200}`.
+- Para clicar com o botao esquerdo: `{"v":1,"action":"graphics_click","session":"SESSION","x":100,"y":200}`.
+- Para digitar na janela em foco: `{"v":1,"action":"graphics_type","session":"SESSION","text":"Ola"}` (ate 80 caracteres imprimiveis por requisicao).
+- Para tecla individual: `{"v":1,"action":"graphics_key","session":"SESSION","key":"enter"}`. Teclas disponiveis: enter, tab, escape, backspace, up, down, left, right, home, end, page_up e page_down. Combinacoes de teclas, comandos de terminal, captura automatica, elevacao de privilegios e atalhos de sistema nao fazem parte deste recurso.
+
+A acao de status `LUNA` indica `graphics_active` como verdadeiro ou falso sem publicar a sessao. Cada pedido e revalidado quanto ao autor, ID do repositorio, identificador de sessao, prazo e parada de emergencia. Um pedido grafico deve ser criado **depois** da autorizacao local e tem prazo de ate 120 segundos. O nome da acao, suas coordenadas e textos ficam armazenados na fila GitHub privada mesmo apos a issue ser fechada: **nao use para digitar senhas, dados bancarios ou segredos**. A Luna nao observa a tela automaticamente e uma resposta de clique nao prova visualmente que a operacao desejada aconteceu. Teste real no Windows ainda pendente.
