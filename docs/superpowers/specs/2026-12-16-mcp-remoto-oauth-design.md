@@ -8,7 +8,7 @@ Permitir que o ChatGPT Web fale direto com a Luna no Windows por MCP, sem espera
 
 - ChatGPT Web adiciona a Luna como conector MCP personalizado (Streamable HTTP, URL pública HTTPS, autenticação OAuth).
 - Primeira etapa expõe apenas as ferramentas de leitura que já existem em `integracoes/luna_direct_mcp.py` (`luna_status`, `luna_transfer_info`, `luna_read_file_chunk`, `luna_view_approved_image`).
-- Toda conexão nova exige aprovação física no PC (painel), com código visível nos dois lados.
+- Toda conexão nova exige um clique em Autorizar no painel do PC (sem PIN).
 - Desligar a opção, parar a Luna, parada de emergência, atualização ou expiração revogam tudo na hora.
 
 ## Não-objetivos (nesta etapa)
@@ -65,8 +65,8 @@ Escolha: abordagem 1, aprovada pelo usuário em 16/12/2026.
 1. Usuário liga "ChatGPT direto" no painel → Luna sobe o servidor local e o túnel, mostra a URL `https://…/mcp`.
 2. Usuário cola a URL no ChatGPT (conector personalizado, OAuth).
 3. ChatGPT faz registro dinâmico de cliente. Só são aceitos `redirect_uri` HTTPS em hosts do ChatGPT/OpenAI (lista em constante, ex.: `chatgpt.com`, `chat.openai.com`).
-4. ChatGPT abre `/authorize` no navegador. A página mostra um código de 6 dígitos e "aguardando aprovação no PC".
-5. O painel mostra o mesmo código e o botão Autorizar (e Recusar). Pedido expira em 3 minutos, uso único.
+4. ChatGPT abre `/authorize` no navegador. A página mostra "aguardando aprovação no PC" (sem PIN nem código para digitar, decisão do usuário em 16/12/2026).
+5. O painel mostra o pedido e os botões Autorizar e Recusar: um clique. Pedido expira em 3 minutos, uso único. A aprovação no PC é obrigatória porque a URL é pública e qualquer conta ChatGPT poderia criar um conector apontando para ela.
 6. Aprovado → página redireciona com o código de autorização (PKCE S256 obrigatório, validade 60 s, uso único).
 7. ChatGPT troca por access token (1 h) e refresh token. A sessão inteira vale no máximo 8 h; depois disso, nova aprovação.
 
