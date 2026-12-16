@@ -1,4 +1,4 @@
-# LUNA MCP — v0.10
+# LUNA MCP — v0.11
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -75,7 +75,7 @@ O ChatGPT pode preparar uma pequena alteração em branch separada, publicar PR,
 Este modo é independente das melhorias automáticas. Não equivale ao acesso total de um agente local e não concede terminal remoto irrestrito pela fila GitHub. A Luna exige o ID numérico do autor configurado e a fila privada oficial do proprietário.
 
 1. Inicie a ponte. Marque **Acesso ampliado (enquanto ativo)**. Escolha Sim para autorizar o disco local C: com exclusões de segurança, ou Não para escolher uma pasta específica; confirme a autorização.
-2. Não há duração fixa da sessão: ela permanece ativa enquanto a caixa está marcada, o painel está aberto e a ponte está ativa. Desmarcar, fechar, parar, reiniciar ou atualizar a Luna revoga a autorização; ative novamente de forma presencial. O processo do painel precisa permanecer vivo e renovar a presença local; se travar, a autorização falha em até 45 segundos. A alteração já feita não é desfeita. Pedidos individuais continuam limitados a três minutos.
+2. Não há duração fixa da sessão: ela permanece ativa enquanto a caixa está marcada, o painel está aberto e a ponte está ativa. Desmarcar, fechar, parar ou reiniciar manualmente a Luna revoga a autorização. Na **v0.11**, somente uma atualização automática concluída com sucesso e supervisionada pelo launcher pode restaurar a mesma pasta autorizada após o reinício do painel. A primeira atualização a partir da versão anterior ainda exige reativação presencial; após isso, atualizações futuras podem preservar a seleção aprovada na v0.11. Não restaura após falhas, expiração, parada de emergência ou reinício normal. O processo do painel precisa permanecer vivo e renovar a presença local; se travar, a autorização falha em até 45 segundos. A alteração já feita não é desfeita. Pedidos individuais continuam limitados a três minutos.
 3. Pelo ChatGPT Web, crie uma issue privada com título exato LUNA WORKSPACE e corpo JSON sem cercas:
 
 ```json
@@ -200,6 +200,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
 - [ ] Validar atualização e reinício completos em Windows real.
+- [x] Handoff de acesso ampliado apenas em atualizações automáticas bem-sucedidas (v0.11; Windows real pendente).
 - [x] Pedido automático de melhorias com consentimento renovável (v0.6); validação integrada pendente.
 - [ ] Canal autenticado para acesso amplo ao PC, com confirmação e revogação independentes.
 - [ ] Inicialização automática opcional, visível e revogável.

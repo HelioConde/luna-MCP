@@ -3,6 +3,7 @@ import os
 import luna_workspace as workspace
 import luna_transfer as transfer
 import luna_selftest as selftest
+import luna_update_resume as update_resume
 import argparse
 import json
 import sqlite3
@@ -32,6 +33,7 @@ class Dashboard:
         self.update_phase = None
         self.update_target = None
         self.resume_worker = False
+        self.update_workspace_root = None
         self.exit_code = 0
         workspace.revoke(STATE)
         transfer.revoke(STATE)
@@ -54,7 +56,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.10", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.11", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -193,7 +195,8 @@ class Dashboard:
                 "Sem prazo fixo: enquanto esta caixa estiver marcada e o painel e a ponte estiverem ativos, "
                 "o ChatGPT podera listar, ler, criar e editar arquivos de texto no local autorizado, sem nova confirmacao a cada acao. "
                 "Pedidos e respostas ficam na fila privada GitHub. Evite dados pessoais e segredos; os filtros nao identificam todos. "
-                "Diretorios protegidos, terminal livre e exclusao continuam bloqueados. Desmarcar, fechar, parar ou reiniciar revoga o acesso. "
+                "Diretorios protegidos, terminal livre e exclusao continuam bloqueados. Desmarcar, fechar, parar ou reiniciar manualmente revoga o acesso. "
+                "Uma atualizacao automatica bem-sucedida podera restaurar este mesmo escopo durante a retomada do painel; a autorizacao nao sobrevive a um encerramento normal. "
                 "Acoes ja efetuadas nao serao desfeitas.\n\nLocal autorizado: " + str(path)):
                 self.workspace_var.set(False)
                 return
@@ -285,6 +288,11 @@ class Dashboard:
                 return
             self.update_target = result.get("target")
             self.update_phase = "waiting"
+            self.update_workspace_root = None
+            if self.worker and self.worker.poll() is None and self.workspace_var.get():
+                current_session = workspace.active(STATE, self.worker.pid)
+                if current_session:
+                    self.update_workspace_root = current_session["root"]
             try:
                 workspace.revoke(STATE)
                 transfer.revoke(STATE)
@@ -343,10 +351,19 @@ class Dashboard:
         self.update_target = None
         self.update_phase = None
         if restart:
+            # Only an updater-confirmed successful restart may carry a one-use
+            # workspace scope. Ordinary restarts have no access handoff.
+            try:
+                update_resume.discard(STATE)
+                if resume and self.update_workspace_root and auto_enabled(STATE) and not stopped(STATE):
+                    update_resume.prepare(STATE, self.update_workspace_root)
+            except (OSError, ValueError):
+                self.update_text.set("Atualizada; autorize o acesso ampliado novamente")
             self.exit_code = 76 if resume else 75
             self.root.destroy()
         elif resume:
             self.start()
+        self.update_workspace_root = None
 
     def start(self):
         if self.update_phase is not None or (self.worker and self.worker.poll() is None):
@@ -370,8 +387,29 @@ class Dashboard:
         except (OSError, ValueError, RuntimeError) as exc:
             messagebox.showerror("Luna", "Falha ao iniciar. Confira a configuracao local. " + type(exc).__name__)
 
+    def start_after_update(self, scope):
+        """Only invoked by the launcher after a successful update exit code."""
+        self.start()
+        if not scope:
+            return
+        try:
+            if (not self.worker or self.worker.poll() is not None or stopped(STATE)
+                    or self.update_phase is not None or not auto_enabled(STATE)):
+                return
+            cfg = load_config(STATE / "config.json")
+            if not workspace.supported(cfg):
+                return
+            # Creates a fresh leased session with a fresh nonce and new worker PID.
+            workspace.create_session(STATE, scope, self.worker.pid)
+            self.workspace_var.set(True)
+        except (OSError, ValueError):
+            self.workspace_var.set(False)
+            self.update_text.set("Atualizada; acesso ampliado precisa ser autorizado novamente")
+
     def stop(self):
         try:
+            self.update_workspace_root = None
+            update_resume.discard(STATE)
             set_stop(STATE)
             workspace.revoke(STATE)
             transfer.revoke(STATE)
@@ -549,6 +587,7 @@ class Dashboard:
                 return
             self.stop()
         try:
+            update_resume.discard(STATE)
             workspace.revoke(STATE)
             transfer.revoke(STATE)
         except OSError:
@@ -558,12 +597,15 @@ class Dashboard:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--resume-bridge", action="store_true")
+    parser.add_argument("--resume-workspace", default=None)
     args = parser.parse_args()
     with instance_lock(STATE / "dashboard"):
+        scope = (update_resume.consume(STATE, args.resume_workspace)
+                 if args.resume_bridge and args.resume_workspace else None)
         root = tk.Tk()
         panel = Dashboard(root)
         if args.resume_bridge and not stopped(STATE):
-            root.after(100, panel.start)
+            root.after(100, lambda: panel.start_after_update(scope))
         root.mainloop()
         return panel.exit_code
 

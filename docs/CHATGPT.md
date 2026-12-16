@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.9
+# ChatGPT Web — protocolo Luna v0.11
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -28,7 +28,7 @@ Use o protocolo separado `LUNA WORKSPACE`. Marque **Acesso ampliado (enquanto at
 1. Crie uma issue na fila privada com título exato `LUNA WORKSPACE` e corpo JSON sem cercas: `{"v":1,"action":"workspace_session"}`.
 2. Consulte a resposta `LUNA RESULT` e use o identificador de sessão somente enquanto a autorização estiver ativa.
 3. Faça uma listagem inicial substituindo SESSION pelo identificador: `{"v":1,"action":"workspace_list","session":"SESSION","path":""}`.
-4. Desmarque a caixa ou encerre a Luna para revogar. A sessão não tem limite de uma hora; precisa do painel ativo, e cada pedido ainda expira em três minutos. Reiniciar/atualizar exige nova autorização.
+4. Desmarque a caixa ou encerre a Luna para revogar. A sessão não tem limite de uma hora; precisa do painel ativo, e cada pedido ainda expira em três minutos. Na v0.11, apenas atualizações automáticas bem-sucedidas, com reinício supervisionado, restauram o mesmo escopo autorizado. A primeira atualização de uma versão anterior ainda exige autorização novamente. Reinícios manuais, fechamento ou parada de emergência nunca restauram.
 
 Pedidos e respostas persistem na fila privada. O modo C: mantém exclusões de segurança, incluindo dados da Luna, sistema e perfis de outros usuários. Use caminhos relativos e não solicite segredos. Veja limites, ações e SHA-256 no [README](../README.md).
 
