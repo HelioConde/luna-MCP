@@ -169,7 +169,7 @@ class Dashboard:
             if choice is None:
                 self.workspace_var.set(False)
                 return
-            chosen = "C:\\\\" if choice else filedialog.askdirectory(title="Escolher pasta autorizada", mustexist=True)
+            chosen = "C:/" if choice else filedialog.askdirectory(title="Escolher pasta autorizada", mustexist=True)
             if not chosen:
                 self.workspace_var.set(False)
                 return
