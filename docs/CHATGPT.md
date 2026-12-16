@@ -1,4 +1,4 @@
-# ChatGPT Web — fila privada Luna v0.1
+# ChatGPT Web — fila privada Luna v0.2
 
 A integração GitHub é o transporte disponível para esta versão. O ChatGPT não executa diretamente um servidor MCP local no Windows. O acesso a MCP personalizado e ferramentas de escrita depende do plano e ambiente do ChatGPT.
 
@@ -10,8 +10,14 @@ A integração GitHub é o transporte disponível para esta versão. O ChatGPT n
 6. Para abrir aplicativo cadastrado: {"v":1,"action":"open_app","app":"notepad"}.
 7. Para enviar tarefa ao OpenClaw: {"v":1,"action":"ask_openclaw","prompt":"Explique o estado do ambiente de testes."}
 
-Ações de abertura e OpenClaw precisam de aprovação na janela local; a resposta bruta do agente só é publicada após outra confirmação. Status básico funciona sem intervenção. Uma tarefa só é reivindicada uma vez; se houver interrupção, confira os logs e envie uma nova issue somente quando for seguro. Não inclua segredos ou dados pessoais nas issues, mesmo privadas. Não permita colaboradores não confiáveis na fila. A fila processa as 100 issues abertas mais recentes; mantenha-a dedicada e limpa. Ctrl+C interrompe a ponte, mas não cancela ações já iniciadas em aplicativos ou no Gateway.
+No modo interativo, ações de abertura e OpenClaw precisam de aprovação na janela local; a resposta bruta do agente só é publicada após outra confirmação. Em iniciar-remoto.bat, as consultas funcionam sem intervenção e a abertura só é permitida para aliases incluídos localmente em unattended_apps. O OpenClaw não é acionado nesse modo. Ações de abertura e OpenClaw expiram 15 minutos após a criação da issue. Uma tarefa só é reivindicada uma vez; se houver interrupção, confira os logs e envie uma nova issue somente quando for seguro. Não inclua segredos ou dados pessoais nas issues, mesmo privadas. Não permita colaboradores não confiáveis na fila. A fila processa as 100 issues abertas mais recentes; mantenha-a dedicada e limpa. Ctrl+C interrompe a ponte, mas não cancela ações já iniciadas em aplicativos ou no Gateway.
 
 ## MCP local
 
 O arquivo integracoes/luna_status_mcp.py é um servidor MCP stdio somente leitura para clientes locais. Instale o SDK em ambiente virtual e registre o executável Python e o caminho absoluto do arquivo no cliente. Não exponha esse serviço diretamente na internet.
+
+## Consultas v0.2
+
+- `{"v":1,"action":"capabilities"}` lista os aliases autorizados e o modo ativo.
+- `{"v":1,"action":"project_status","project":"jogo"}` consulta a contagem de alterações Git rastreadas do projeto cadastrado localmente. Não lê nem publica conteúdo ou nomes de arquivos.
+- `status` inclui a porcentagem de espaço livre em disco.
