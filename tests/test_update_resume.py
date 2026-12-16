@@ -122,9 +122,31 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
         ), patch.object(luna_dashboard, "load_config", return_value=CFG):
             dashboard.start_after_update(root)
         dashboard.workspace_var.set.assert_called_with(True)
+        dashboard.update_text.set.assert_called_with(
+            "Atualizada | acesso ampliado restaurado automaticamente")
         self.assertIsNotNone(workspace.active(self.state, os.getpid()))
         self.assertEqual(workspace.active(self.state, os.getpid())["root"], str(self.scope.resolve()))
         self.assertIsNone(handoff.consume(self.state, token))
+
+
+    def test_failed_restore_verification_revokes_session(self):
+        dashboard = luna_dashboard.Dashboard.__new__(luna_dashboard.Dashboard)
+        dashboard.worker = None
+        dashboard.update_phase = None
+        dashboard.workspace_var = Mock()
+        dashboard.update_text = Mock()
+        dashboard.start = Mock(side_effect=lambda: setattr(
+            dashboard, "worker", SimpleNamespace(pid=os.getpid(), poll=lambda: None)))
+        with patch.object(luna_dashboard, "STATE", self.state), (
+            patch.object(luna_dashboard, "auto_enabled", return_value=True)
+        ), patch.object(luna_dashboard, "load_config", return_value=CFG), (
+            patch.object(luna_dashboard.workspace, "active", return_value=None)
+        ):
+            dashboard.start_after_update(self.scope.resolve())
+        dashboard.workspace_var.set.assert_called_with(False)
+        dashboard.update_text.set.assert_called_with(
+            "Atualizada; acesso ampliado precisa ser autorizado novamente")
+        self.assertFalse(workspace.marker(self.state).exists())
 
 
 if __name__ == "__main__":
