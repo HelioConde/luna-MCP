@@ -45,8 +45,8 @@ class ToolsTests(unittest.TestCase):
 
     def test_unattended_agent_denied(self):
         with patch("luna_bridge.approve") as approve:
-            result = execute({"action":"ask_openclaw","prompt":"hi"}, {"openclaw":{"enabled":True}}, True)
-            self.assertIn("interativo", result)
+            with self.assertRaises(ValueError):
+                execute({"action":"ask_openclaw","prompt":"hi"}, {"openclaw":{"enabled":True}}, True)
             approve.assert_not_called()
 
     def test_unattended_app_not_preapproved(self):
