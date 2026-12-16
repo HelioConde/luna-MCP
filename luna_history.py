@@ -1,5 +1,7 @@
 """Local audit history and emergency stop shared by CLI and dashboard."""
 import sqlite3
+import os
+from contextlib import contextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -29,7 +31,7 @@ def recent(state, limit=50):
     path = Path(state) / "queue.sqlite3"
     if not path.is_file():
         return []
-    with sqlite3.connect(path, timeout=1) as db:
+    with closing(sqlite3.connect(path, timeout=1)) as db:
         exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone()
         if not exists:
             return []
@@ -47,3 +49,31 @@ def set_stop(state):
 
 def clear_stop(state):
     (Path(state) / "STOP").unlink(missing_ok=True)
+
+@contextmanager
+def instance_lock(state):
+    """OS-managed lock released when process exits, even after a crash."""
+    state = Path(state)
+    state.mkdir(parents=True, exist_ok=True)
+    with (state / "worker.lock").open("a+b") as f:
+        if f.seek(0, 2) == 0:
+            f.write(b"0")
+            f.flush()
+        f.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError("Ja existe uma ponte Luna em execucao.") from exc
+        try:
+            yield
+        finally:
+            f.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
