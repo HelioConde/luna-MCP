@@ -24,7 +24,7 @@ class WorkspaceTests(unittest.TestCase):
         self.state.mkdir()
         self.pid = os.getpid()
         self.session = w.create_session(self.state, self.root, self.pid)
-        self.issue = {"created_at": datetime.now(timezone.utc).isoformat(),
+        self.issue = {"created_at": datetime.fromtimestamp(self.session["issued"], timezone.utc).isoformat(),
                       "title": w.TITLE, "state": "open", "user": {"login": "HelioConde", "id": w.OWNER_ID}}
 
     def request(self, a, path=None, **fields):
