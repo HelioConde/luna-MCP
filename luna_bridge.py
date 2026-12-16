@@ -1,4 +1,4 @@
-"""Luna MCP v0.13: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.14: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -16,11 +16,13 @@ import luna_transfer as transfer
 import luna_selftest as selftest
 import luna_media_selftest as media_selftest
 import luna_update_audit as update_audit
+import luna_graphics as graphics
+import luna_wininput as native_input
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -77,7 +79,8 @@ def status(state=None):
     state = STATE if state is None else Path(state)
     current = workspace.active(state, os.getpid())
     result = {"online": True, "system": platform.system(), "version": VERSION,
-              **disk_summary(), "expanded_access_active": bool(current)}
+              **disk_summary(), "expanded_access_active": bool(current),
+              "graphics_active": bool(graphics.active(state, os.getpid()))}
     last = update_audit.read(state)
     if last is not None:
         result["last_update_access"] = last
@@ -218,7 +221,7 @@ def run_loop(gh, cfg, args):
                     req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
                     private_tool = None
                     if req is None and args.unattended and not args.once:
-                        for module in (workspace, transfer):
+                        for module in (workspace, transfer, graphics):
                             req = module.parse_issue(issue, cfg, gh.repo_id)
                             if req is not None:
                                 private_tool = module
@@ -245,7 +248,8 @@ def run_loop(gh, cfg, args):
                         if private_tool is not None:
                             try:
                                 result = json.dumps(private_tool.run(req, STATE, os.getpid(), issue), ensure_ascii=True)
-                            except (workspace.WorkspaceError, transfer.TransferError) as exc:
+                            except (workspace.WorkspaceError, transfer.TransferError,
+                                    graphics.GraphicsError, native_input.InputError) as exc:
                                 result = json.dumps({"error": str(exc)}, ensure_ascii=True)
                         elif req["action"] == "open_app" and not fresh_mutation(issue):
                             result = "Solicitacao expirada (limite de 15 minutos para acoes)."
@@ -261,7 +265,7 @@ def run_loop(gh, cfg, args):
                         # Do not publish file contents after local revocation or expiry.
                         try:
                             private_tool.authorize(STATE, os.getpid(), req, issue)
-                        except (workspace.WorkspaceError, transfer.TransferError):
+                        except (workspace.WorkspaceError, transfer.TransferError, graphics.GraphicsError):
                             result = json.dumps({"error": "Sessao revogada, expirada ou nao autorizada; conteudo omitido."})
                     gh.finish(issue["number"], result)
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "reported")
@@ -282,7 +286,8 @@ def run_loop(gh, cfg, args):
                     return 1
             if args.once:
                 return 0
-            fast = bool(workspace.active(STATE, os.getpid()) or transfer.active(STATE, os.getpid()))
+            fast = bool(workspace.active(STATE, os.getpid()) or transfer.active(STATE, os.getpid())
+                        or graphics.active(STATE, os.getpid()))
             delay = min(60, 15 * (2 ** failures)) if failures else (5 if fast else 10)
             for _ in range(delay):
                 if stopped(STATE) or update_paused(STATE):
@@ -296,6 +301,7 @@ def run_loop(gh, cfg, args):
                 workspace.revoke(STATE)
             if transfer.active(STATE, os.getpid()):
                 transfer.revoke(STATE)
+            graphics.revoke(STATE)
         except OSError:
             pass
         write_health(STATE, "stopped")

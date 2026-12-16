@@ -1,4 +1,4 @@
-# LUNA MCP — v0.13
+# LUNA MCP — v0.14
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -178,7 +178,7 @@ Fila privada obrigatória, identificação de autor, formato JSON estrito, lista
 
 ## Projetos de referência
 
-- [Windows MCP](https://github.com/sbroenne/mcp-windows): dependência opcional para observação de janelas e captura local; controle gráfico futuro.
+- [Windows MCP](https://github.com/sbroenne/mcp-windows): dependência opcional para observação de janelas e captura local. O controle grafico de mouse/teclado v0.14 usa Win32 local e nao exige instalar esse servidor.
 - [OpenClaw](https://github.com/openclaw/openclaw): referência histórica, não instalar nesta fase. O antigo script experimental integracoes/registrar-windows-mcp.ps1 não integra o fluxo atual. O adaptador de IA foi retirado da ponte ativa na v0.3 e permanece apenas no histórico Git.
 
 Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação externa opcional, utilizada através do SDK MCP.
@@ -196,7 +196,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [ ] Confirmar recebimento nativo pelo ChatGPT sem passar por consulta manual à fila.
 - [x] Consulta adaptativa da fila (5 segundos em sessão ativa; não é comunicação em tempo real).
 - [x] Servidor stdio MCP experimental de leitura e imagens.
-- [ ] Ações gráficas autorizadas.
+- [x] Controle grafico temporario (5 minutos) com autorizacao local independente para clicar em qualquer ponto da tela e digitar na janela em foco (v0.14; teste real no Windows pendente).
 - [x] Consultas e edição de textos em pasta ou disco C: com exclusões, enquanto a caixa e o painel estiverem ativos (v0.8; teste real pendente).
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
@@ -218,6 +218,14 @@ Quando uma atualizacao supervisionada restaura a autorizacao, o painel verifica 
 A consulta `status` na fila privada agora informa `expanded_access_active` em tempo de consulta e `last_update_access` com o resultado da ultima restauracao de acesso apos atualizacao (`handoff_prepared`, `restored`, `reauthorization_required` ou `no_handoff`). O resultado historico **nao** concede acesso nem substitui o sinal atual. Sao persistidos apenas o resultado e o instante UTC, nunca caminhos de arquivos, tokens ou sessoes. Caso a restauracao falhe, a Luna revoga a sessao e indica que nova confirmacao local e necessaria.
 
 A transicao real de v0.12 para v0.13 e a confirmacao apos reiniciar o Windows permanecem pendentes: os testes automatizados nao comprovam o comportamento no computador do usuario. Veja `docs/CHATGPT.md` para interpretar a consulta.
+
+## Atualizacao v0.14 — mouse e teclado na tela inteira
+
+O painel agora tem uma permissao separada **Controle total da tela (5 min)**. A confirmacao local permite ao ChatGPT enviar movimentos do mouse e cliques com o botao esquerdo para **qualquer posicao do desktop virtual do Windows**, inclusive areas de trabalho, barra de tarefas e janelas de qualquer programa. Permite tambem digitar texto simples e algumas teclas individuais no aplicativo em foco; nao oferece atalhos de sistema, shell, captura automatica nem controle de privilegios elevados. A permissao grafica **nao depende do acesso ampliado de arquivos**, e e revogada quando expira, ao desmarcar a opcao, fechar/parar a Luna ou atualizar. **Nao e restaurada na proxima atualizacao.**
+
+O protocolo usa `LUNA GRAPHICS` na fila privada, com comandos limitados `graphics_session`, `graphics_move`, `graphics_click`, `graphics_type` e `graphics_key`. Coordenadas sao em pixels fisicos do desktop virtual e podem ser negativas em multiplos monitores. A consulta `status` informa apenas `graphics_active`. O texto digitado fica registrado no GitHub privado; nao insira senhas, credenciais ou informacoes sensiveis. A confirmacao do Windows de envio de entrada **nao** comprova que o clique produziu o efeito esperado na interface.
+
+**Pendente:** validacao real no Windows, com usuario aprovando o escopo localmente e conferindo acao e revogacao. O CI valida apenas codigo e simulacoes. Veja `docs/CHATGPT.md` para o protocolo.
 
 ## Testes
 
