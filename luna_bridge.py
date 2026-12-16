@@ -286,7 +286,8 @@ def run_loop(gh, cfg, args):
                     return 1
             if args.once:
                 return 0
-            fast = bool(workspace.active(STATE, os.getpid()) or transfer.active(STATE, os.getpid()))
+            fast = bool(workspace.active(STATE, os.getpid()) or transfer.active(STATE, os.getpid())
+                        or graphics.active(STATE, os.getpid()))
             delay = min(60, 15 * (2 ** failures)) if failures else (5 if fast else 10)
             for _ in range(delay):
                 if stopped(STATE) or update_paused(STATE):
@@ -300,6 +301,7 @@ def run_loop(gh, cfg, args):
                 workspace.revoke(STATE)
             if transfer.active(STATE, os.getpid()):
                 transfer.revoke(STATE)
+            graphics.revoke(STATE)
         except OSError:
             pass
         write_health(STATE, "stopped")
