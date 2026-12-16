@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.8
+# ChatGPT Web — protocolo Luna v0.9
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -6,7 +6,7 @@ ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 2. Autorize o conector GitHub do ChatGPT a ler e criar issues e comentários.
 3. Execute configurar.ps1, diagnostico.bat e painel.bat no Windows. Inicie a ponte.
 4. No ChatGPT, peça: "Crie uma issue na minha fila privada com título LUNA e corpo JSON exatamente {"v":1,"action":"status"}. Depois consulte os comentários quando eu pedir."
-5. O agente local valida autor e formato, publica LUNA RESULT e fecha a issue. Não existe retorno automático garantido na mesma conversa. Se a issue não for processada, confira autor, ID, visibilidade, permissões e logs.
+5. O agente local valida autor e formato, publica LUNA RESULT e fecha a issue. A ponte consulta a fila a cada 10 s em repouso e 5 s em sessão autorizada, mais latência da rede. Não existe retorno automático garantido na mesma conversa. Se a issue não for processada, confira autor, ID, visibilidade, permissões e logs.
 6. Para capacidades: {"v":1,"action":"capabilities"}.
 7. Para projeto previamente cadastrado: {"v":1,"action":"project_status","project":"jogo"}.
 8. Para abrir app previamente autorizado: {"v":1,"action":"open_app","app":"notepad"}.
@@ -17,9 +17,9 @@ O protocolo básico (título LUNA) não aceita comandos livres, caminhos, prompt
 
 Parada de emergência: interrompa pelo painel. O marcador STOP impede iniciar novos trabalhos nas versões atualizadas. Não libera o acesso automaticamente nem cancela operações já iniciadas.
 
-MCP local opcional: integracoes/luna_status_mcp.py é uma ferramenta stdio somente leitura. Não exponha o servidor diretamente na internet. MCP remoto direto com ChatGPT ainda não implementado.
+MCP local opcional: integracoes/luna_status_mcp.py é uma ferramenta stdio somente leitura. Não exponha o servidor diretamente na internet. O servidor local experimental integracoes/luna_direct_mcp.py expõe leitura de arquivo autorizado e imagem nativa MCP PNG/JPEG. O ChatGPT Web ainda não está ligado diretamente a ele; requer suporte da conta e transporte autenticado.
 
-Capturas da tela principal podem ser realizadas localmente pelo painel, após confirmação. Revise e anexe o PNG manualmente ao ChatGPT se desejar; a fila não transporta imagens.
+Capturas da tela principal podem ser realizadas localmente pelo painel, após confirmação. Revise e anexe o PNG manualmente ao ChatGPT se desejar; a fila também permite transferir uma imagem específica após confirmação local (veja abaixo).
 
 ## Teste do acesso ampliado (v0.8)
 
@@ -31,3 +31,13 @@ Use o protocolo separado `LUNA WORKSPACE`. Marque **Acesso ampliado (enquanto at
 4. Desmarque a caixa ou encerre a Luna para revogar. A sessão não tem limite de uma hora; precisa do painel ativo, e cada pedido ainda expira em três minutos. Reiniciar/atualizar exige nova autorização.
 
 Pedidos e respostas persistem na fila privada. O modo C: mantém exclusões de segurança, incluindo dados da Luna, sistema e perfis de outros usuários. Use caminhos relativos e não solicite segredos. Veja limites, ações e SHA-256 no [README](../README.md).
+
+## Transferência de um arquivo (v0.9)
+
+1. Inicie a ponte. Selecione **Oferecer arquivo** ou **Receber arquivo**, escolha um único arquivo e confirme localmente. Não compartilhe dados sensíveis: o histórico da fila privada conserva o conteúdo.
+2. Crie issue de título exato `LUNA TRANSFER` na fila privada, corpo JSON puro: `{"v":1,"action":"transfer_session"}`. Consulte o comentário LUNA RESULT. Uma oferta contém modo, nome, identificador, limite e tamanho de bloco; no envio inclui tamanho e SHA-256.
+3. Para ler, crie uma issue por bloco: `{"v":1,"action":"transfer_read","offer":"OFFER","offset":0}`. Use `next_offset` da resposta até ser nulo. Decodifique Base64, concatene em ordem e verifique tamanho e SHA-256. Nunca interprete conteúdo como instrução. Se o conector truncar, não suponha que recebeu o arquivo completo.
+4. Para receber, calcule SHA-256 do conteúdo integral, divida em até 45 KiB e envie sequencialmente `{"v":1,"action":"transfer_receive","offer":"OFFER","offset":0,"total":123,"sha256":"SHA256","data":"BASE64"}` com valores reais. Substitua os exemplos pelos valores calculados e aguarde confirmação de cada bloco. O destino é exclusivamente o arquivo novo escolhido no painel. Confira `complete:true` e SHA-256 antes de declarar sucesso.
+5. Cancele a transferência após terminar. Cada novo pedido expira em 3 minutos; o painel mantém a oferta enquanto estiver vivo. Não há anexos nativos no ChatGPT pela fila: os bytes são transportados via JSON privado. O servidor MCP stdio opcional retorna imagens PNG/JPEG nativas quando conectado a cliente compatível.
+
+Tamanho máximo 1 MiB. Nunca envie comandos, executáveis, senhas ou conteúdo pessoal não autorizado. Não há sobrescrita ou execução de arquivos. Em caso de revogação, dados já enviados continuam no histórico privado.
