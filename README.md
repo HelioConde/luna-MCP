@@ -1,45 +1,100 @@
-# LUNA MCP
+# LUNA MCP — v0.1
 
-Assistente pessoal inspirado no JARVIS para interação autorizada com um computador Windows por meio de interfaces de IA, inclusive ChatGPT Web quando houver integração compatível.
+Assistente pessoal Windows inspirado no JARVIS. Esta versão combina uma ponte privada via GitHub, integração opcional com OpenClaw e um servidor MCP local de status. O controle de interface é fornecido pelo projeto externo Windows MCP, não reimplementado.
 
-## Objetivos
+## Componentes
 
-- Consultar o estado do computador e dos projetos.
-- Operar aplicativos, arquivos e tarefas de desenvolvimento autorizados.
-- Coordenar agentes como Claude Code e Codex.
-- Permitir acesso remoto autenticado, memória e, futuramente, voz.
+| Componente | Estado |
+|---|---|
+| Ponte GitHub privada | Implementada; conexão real pendente |
+| Status remoto básico | Implementado |
+| Abertura de aplicativo cadastrado | Implementada, com confirmação local |
+| Envio de tarefa ao OpenClaw | Adaptador implementado; requer instalação e teste |
+| Windows MCP (mouse, teclado, tela) | Script de registro fornecido; requer instalação e teste |
+| Servidor MCP de status | Código fornecido; teste de protocolo pendente |
+| Claude Code, Codex, voz, memória | Recursos do OpenClaw a configurar; não validados |
+| MCP direto no ChatGPT Web | Não implementado; depende de acesso a plugins personalizados |
 
-## Arquitetura proposta
+## 1. Preparar Windows
 
-ChatGPT Web / cliente remoto → ponte autenticada → agente local Windows → ferramentas e agentes autorizados.
+Use Windows 10/11 em sessão de usuário normal. Instale [Git](https://git-scm.com/download/win), [Python 3.11+](https://www.python.org/downloads/windows/) com launcher py e [GitHub CLI](https://cli.github.com/). Não execute como administrador.
 
-Projetos candidatos à reutilização (ainda não integrados):
+Em PowerShell:
 
-- [OpenClaw](https://github.com/openclaw/openclaw): orquestração e assistência pessoal.
-- [Windows MCP](https://github.com/sbroenne/mcp-windows): automação da interface Windows.
-- [Open Interpreter](https://github.com/openinterpreter/openinterpreter): alternativa para execução local.
+```powershell
+git clone https://github.com/HelioConde/luna-MCP.git
+cd luna-MCP
+gh auth login --hostname github.com
+```
 
-Validar licenças, dependências, suporte Windows, custos e compatibilidade antes de incorporar código. A integração direta com ChatGPT Web depende dos recursos e permissões disponíveis na conta; não está comprovada.
+Crie um repositório privado separado para a fila (Issues habilitadas). Por exemplo, pela interface GitHub ou pelo comando abaixo, substituindo SEU_USUARIO:
 
-## Segurança
+```powershell
+gh repo create SEU_USUARIO/luna-control --private
+```
 
-- Agente sem privilégios administrativos por padrão.
-- Autenticação forte, permissões mínimas e escopo de acesso configurável.
-- Aprovação explícita para ações destrutivas, sensíveis ou de alto impacto.
-- Registro de operações, revogação de acesso e parada de emergência.
-- Nenhuma credencial, dado privado, captura de tela ou arquivo pessoal deve ser publicado neste repositório.
-- Não expor portas de controle diretamente à internet nem executar instruções remotas arbitrárias sem validação.
+Autorize o plugin GitHub do ChatGPT a acessar a fila privada. Não use o repositório público de código para pedidos ou respostas.
 
-## Roadmap
+```powershell
+.\configurar.ps1
+py -3 -m unittest discover -s tests -v
+.\iniciar.bat
+```
 
-- [ ] Auditar os projetos candidatos e escolher a base.
-- [ ] Instalar e validar o agente em Windows.
-- [ ] Testar ferramentas locais com permissões restritas.
-- [ ] Integrar Claude e Codex.
-- [ ] Validar transporte remoto autenticado e integração com ChatGPT Web.
-- [ ] Testar segurança e recuperação de falhas.
-- [ ] Adicionar voz e interface própria.
+Caso a política de execução bloqueie o script, leia e revise o arquivo; não desabilite a política globalmente. É possível configurar manualmente: copie config.example.json para %LOCALAPPDATA%\LunaMCP\config.json e preencha repository e allowed_author.
 
-## Estado
+Para o primeiro teste, crie uma issue com título LUNA e corpo exatamente:
 
-Planejamento inicial. Nenhum agente ou integração foi instalado, executado ou validado ainda.
+```json
+{"v":1,"action":"status"}
+```
+
+Veja [guia ChatGPT](docs/CHATGPT.md). A resposta aparece nos comentários da issue. O agente local exige que o autor tenha o login configurado.
+
+## 2. Aproveitar OpenClaw
+
+Instale e configure o [OpenClaw oficial](https://github.com/openclaw/openclaw) ou o [Windows Hub oficial](https://github.com/openclaw/openclaw-windows-node). Consulte [a documentação Windows](https://docs.openclaw.ai/platforms/windows). Mantenha o Gateway no loopback e configure o modelo e a autenticação seguindo as instruções oficiais. Custos e limites dependem do provedor utilizado.
+
+Para ligar a ponte Luna ao CLI instalado localmente, localize o node.exe e o entrypoint JavaScript real da sua instalação OpenClaw. Configure os caminhos absolutos em %LOCALAPPDATA%\LunaMCP\config.json, campo openclaw, escolha o agente e habilite enabled. A instalação Windows Hub isolada pode não disponibilizar esse entrypoint ao processo local; nesse caso mantenha o adaptador desativado até configurar um CLI compatível. Verifique o comando `openclaw agent --help` e o Gateway antes de testar.
+
+O adaptador usa a interface documentada `openclaw agent --agent main --message-file ... --json`, sem shell e com confirmação local. A resposta não é compartilhada automaticamente.
+
+Para Claude Code e Codex, consulte [ACP](https://docs.openclaw.ai/tools/acp-agents-setup) e configure os agentes no próprio OpenClaw. Comece com sandbox e acesso mínimo; a ponte não controla permissões internas do OpenClaw.
+
+## 3. Aproveitar Windows MCP
+
+Baixe manualmente a distribuição standalone adequada à arquitetura do seu PC em [Windows MCP Releases](https://github.com/sbroenne/mcp-windows/releases). Verifique procedência, versão, licença e integridade antes de extrair. Siga [a instalação oficial](https://windowsmcpserver.dev/installation/).
+
+Com OpenClaw CLI configurado, registre o executável extraído:
+
+```powershell
+.\integracoes\registrar-windows-mcp.ps1 -ServerExe "C:\Tools\windows-mcp\Sbroenne.WindowsMcp.exe"
+```
+
+O script usa os comandos MCP documentados do OpenClaw para adicionar o servidor, solicitar aprovação e verificar conexão. Revise as permissões do agente antes de utilizar, pois o Windows MCP pode operar aplicativos e ler a tela. O desktop precisa estar desbloqueado para interações gráficas. Se preferir, registre o mesmo servidor no Claude Desktop seguindo o guia oficial.
+
+## 4. Servidor Luna MCP local
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r integracoes\requirements.txt
+```
+
+No cliente MCP, configure transporte stdio, executável Python absoluto da venv e argumento com caminho absoluto de integracoes/luna_status_mcp.py. A ferramenta luna_status não executa comandos nem acessa arquivos. Não publique o servidor na internet.
+
+## Segurança e limites
+
+- Fila obrigatoriamente privada, separada do código; origem e JSON estritos, sem shell remoto arbitrário.
+- Status básico automático; abertura e envio ao OpenClaw exigem consentimento local. A resposta bruta exige consentimento adicional.
+- SQLite local impede reexecução da mesma issue; falhas após reivindicação não são reexecutadas automaticamente.
+- Não há acesso a arquivos, captura de tela ou controle de teclado exposto pela fila nesta versão.
+- O usuário deve revisar e restringir as ferramentas e agentes do OpenClaw; a Luna não é um sandbox.
+- Não publique tokens, logs, capturas ou informações pessoais; revogue o acesso GitHub se necessário.
+- Ctrl+C encerra a ponte; não cancela subprocessos externos já iniciados. Não altere a visibilidade da fila enquanto o agente estiver ativo.
+- Dependências externas não foram copiadas nem vendorizadas. São instalações independentes; suas licenças e requisitos continuam aplicáveis.
+
+## Testes
+
+`py -3 -m unittest discover -s tests -v`
+
+A suíte inclui validação de origem, rejeição de comandos arbitrários, JSON inválido, reexecução, repositórios públicos e alteração de identidade da fila. GitHub Actions foi configurado para testar em Linux e Windows. Nenhum teste de integração real com o PC foi realizado ainda.
