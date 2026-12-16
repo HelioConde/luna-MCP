@@ -65,7 +65,15 @@ def _save(path, data):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             json.dump(data, out, ensure_ascii=True)
-        os.replace(temp, path)
+        # Windows refuses the replace while the other process (or antivirus) has the file open.
+        for attempt in range(5):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
     finally:
         Path(temp).unlink(missing_ok=True)
 

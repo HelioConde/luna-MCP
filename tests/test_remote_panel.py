@@ -81,10 +81,15 @@ class RemotePanelTests(unittest.TestCase):
                 patch.object(tunnel, "enable", side_effect=tunnel.TunnelError("em uso")), \
                 patch.object(luna_dashboard.subprocess, "Popen") as popen:
             popen.return_value.poll.return_value = None
-            d.toggle_remote()
+            popen.return_value.pid = 4242
+            with patch.object(luna_dashboard.subprocess, "run") as run:
+                d.toggle_remote()
         self.assertIsNone(remote.active(self.state))
         self.disable.assert_called()
-        popen.return_value.terminate.assert_called()
+        if os.name == "nt":
+            self.assertIn("4242", run.call_args.args[0])
+        else:
+            popen.return_value.terminate.assert_called()
 
     def test_toggle_off_stops_everything(self):
         d = self.panel()
@@ -93,11 +98,28 @@ class RemotePanelTests(unittest.TestCase):
         d.remote_proc.poll.return_value = None
         d.remote_var.get.return_value = False
         proc = d.remote_proc
-        d.toggle_remote()
+        proc.pid = 4242
+        with patch.object(luna_dashboard.subprocess, "run") as run:
+            d.toggle_remote()
         self.assertIsNone(remote.active(self.state))
-        proc.terminate.assert_called()
+        if os.name == "nt":
+            self.assertEqual(run.call_args.args[0], ["taskkill", "/T", "/F", "/PID", "4242"])
+        else:
+            proc.terminate.assert_called()
         self.assertIsNone(d.remote_proc)
         self.disable.assert_called()
+
+    def test_renew_io_error_does_not_tear_down(self):
+        d = self.panel()
+        remote.grant(self.state, os.getpid(), URL)
+        d.remote_proc = Mock()
+        d.remote_proc.poll.return_value = None
+        for name in ("remote_button", "remote_approve", "remote_deny", "remote_text"):
+            setattr(d, name, Mock())
+        with patch.object(remote, "renew", side_effect=PermissionError("in use")), \
+                patch.object(luna_dashboard.Dashboard, "stop_remote") as stop_remote:
+            d.refresh_remote(True)
+        stop_remote.assert_not_called()
 
     def test_stop_and_update_call_stop_remote(self):
         d = self.panel()

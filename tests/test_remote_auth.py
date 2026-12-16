@@ -179,6 +179,19 @@ class RemoteAuthTests(unittest.TestCase):
         self.assertNotIn(tok["access_token"], raw)
         self.assertNotIn(tok["refresh_token"], raw)
 
+    def test_save_retries_when_windows_holds_the_file(self):
+        real = os.replace
+        calls = []
+        def flaky(src, dst):
+            calls.append(dst)
+            if len(calls) == 1:
+                raise PermissionError("in use")
+            return real(src, dst)
+        with patch.object(remote.os, "replace", side_effect=flaky):
+            self.assertIsNotNone(remote.renew(self.state, now=1020))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(remote.active(self.state, now=1021)["heartbeat"], 1020)
+
     def test_log_event_has_no_secrets(self):
         remote.log_event(self.state, "approved", "ChatGPT")
         line = json.loads((self.state / "REMOTE_MCP_LOG.jsonl").read_text(encoding="utf-8").splitlines()[-1])

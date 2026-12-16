@@ -118,5 +118,34 @@ class RemoteMcpTests(unittest.TestCase):
         self.assertEqual(self.client.post("/mcp", json=INIT, headers=h).status_code, 401)
 
 
+@unittest.skipUnless(HAS_MCP, "mcp not installed")
+class WatchdogTests(unittest.TestCase):
+    def run_watch(self, seq):
+        values = iter(seq)
+        with patch.object(server.remote, "active", side_effect=lambda state: next(values)), \
+                patch.object(server.remote, "revoke") as revoke, \
+                patch.object(server.tunnel, "disable") as disable:
+            reason = server.watch("state", "s1", sleep=lambda s: None)
+        return reason, revoke, disable
+
+    def test_single_miss_is_tolerated(self):
+        ok = {"id": "s1"}
+        reason, revoke, _ = self.run_watch([ok, None, ok, None, None, None])
+        self.assertEqual(reason, "lost")
+        revoke.assert_called_once()
+
+    def test_lost_session_revokes_and_closes_funnel(self):
+        reason, revoke, disable = self.run_watch([None, None, None])
+        self.assertEqual(reason, "lost")
+        revoke.assert_called_once_with("state")
+        disable.assert_called_once()
+
+    def test_newer_session_exits_without_touching_it(self):
+        reason, revoke, disable = self.run_watch([{"id": "s1"}, {"id": "s2"}])
+        self.assertEqual(reason, "replaced")
+        revoke.assert_not_called()
+        disable.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

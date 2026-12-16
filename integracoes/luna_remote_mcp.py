@@ -22,6 +22,7 @@ from starlette.responses import HTMLResponse, RedirectResponse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import luna_remote_auth as remote
+import luna_remote_tunnel as tunnel
 import luna_direct_mcp as direct
 
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -136,10 +137,22 @@ def build(state, session):
     return mcp
 
 
-def _watchdog(state):
-    while remote.active(state):
-        time.sleep(1)
+def watch(state, session_id, sleep=time.sleep, misses_allowed=3):
+    """Blocks while our session lives. A single unreadable check (Windows file sharing) is tolerated."""
+    misses = 0
+    while misses < misses_allowed:
+        current = remote.active(state)
+        if current and current["id"] != session_id:
+            return "replaced"  # a newer session belongs to a newer server: leave it alone
+        misses = 0 if current else misses + 1
+        sleep(1)
     remote.revoke(state)
+    tunnel.disable(remote.PORT)
+    return "lost"
+
+
+def _watchdog(state, session_id):
+    watch(state, session_id)
     os._exit(0)
 
 
@@ -148,7 +161,7 @@ def main():
     if not session:
         print("Canal remoto nao autorizado no painel.")
         return 2
-    threading.Thread(target=_watchdog, args=(STATE,), daemon=True).start()
+    threading.Thread(target=_watchdog, args=(STATE, session["id"]), daemon=True).start()
     build(STATE, session).run(transport="streamable-http")
     return 0
 

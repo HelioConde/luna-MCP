@@ -326,11 +326,12 @@ class Dashboard:
         tunnel.disable(remote.PORT)
         proc, self.remote_proc = self.remote_proc, None
         if proc and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            if os.name == "nt":
+                # The venv python.exe is a launcher; only a tree kill reaches the real server.
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
+                               timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            else:
+                proc.terminate()
 
     def approve_remote(self, approve):
         request = remote.pending(STATE)
@@ -792,7 +793,7 @@ class Dashboard:
             try:
                 link = remote.renew(STATE)
             except OSError:
-                pass
+                link = remote.active(STATE)  # file briefly held by the server; keep the link this cycle
             if not link or not self.remote_proc or self.remote_proc.poll() is not None:
                 self.stop_remote()
                 link = None
