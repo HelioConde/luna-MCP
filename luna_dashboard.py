@@ -6,6 +6,8 @@ import luna_selftest as selftest
 import luna_media_selftest as media_selftest
 import luna_update_resume as update_resume
 import luna_update_audit as update_audit
+import luna_graphics as graphics
+import time
 import argparse
 import json
 import sqlite3
@@ -39,6 +41,7 @@ class Dashboard:
         self.exit_code = 0
         workspace.revoke(STATE)
         transfer.revoke(STATE)
+        graphics.revoke(STATE)
         try:
             with instance_lock(STATE):
                 clear_update_pause(STATE)
@@ -58,7 +61,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.13", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.14", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -97,6 +100,16 @@ class Dashboard:
         self.workspace_button.pack(side="left", padx=(0, 12))
         self.workspace_text = tk.StringVar(value="Desativado")
         tk.Label(workspace_row, textvariable=self.workspace_text, fg=ACCENT, bg=BG, wraplength=520, justify="left").pack(side="left", fill="x", expand=True)
+        graphics_row = tk.Frame(root, bg=BG)
+        graphics_row.pack(fill="x", padx=22, pady=(0, 10))
+        self.graphics_var = tk.BooleanVar(value=False)
+        self.graphics_button = ttk.Checkbutton(
+            graphics_row, text="Controle total da tela (5 min)",
+            variable=self.graphics_var, command=self.toggle_graphics)
+        self.graphics_button.pack(side="left", padx=(0, 12))
+        self.graphics_text = tk.StringVar(value="Desativado | Requer autorizacao local especifica")
+        tk.Label(graphics_row, textvariable=self.graphics_text, fg=ACCENT, bg=BG,
+                 wraplength=485, justify="left").pack(side="left", fill="x", expand=True)
         transfer_row = tk.Frame(root, bg=BG)
         transfer_row.pack(fill="x", padx=22, pady=(0, 10))
         self.offer_button = ttk.Button(transfer_row, text="Oferecer arquivo", command=lambda: self.start_transfer("send"))
@@ -212,6 +225,44 @@ class Dashboard:
             self.workspace_var.set(False)
             messagebox.showerror("Acesso ampliado", str(exc) if isinstance(exc, workspace.WorkspaceError) else "Nao foi possivel ativar.")
 
+    def toggle_graphics(self):
+        if not self.graphics_var.get():
+            try:
+                graphics.revoke(STATE)
+            except OSError:
+                messagebox.showerror("Controle da tela", "Falha ao revogar. Use a parada de emergencia.")
+            return
+        try:
+            if (not self.worker or self.worker.poll() is not None or self.update_phase is not None
+                    or stopped(STATE)):
+                raise graphics.GraphicsError("Inicie a ponte e aguarde a manutencao.")
+            pid = self.worker.pid
+            cfg = load_config(STATE / "config.json")
+            if not graphics.supported(cfg):
+                raise graphics.GraphicsError("O controle requer fila privada e autor verificado.")
+            if not messagebox.askyesno("Autorizar controle TOTAL da tela",
+                "Autorizar o ChatGPT a mover o mouse e clicar em QUALQUER ponto visivel da sua tela, "
+                "incluindo desktop, barra de tarefas e janelas de todos os programas, e a digitar "
+                "na janela em foco? Isso pode acionar botoes com efeitos reais (inclusive apagar "
+                "arquivos ou confirmar operacoes). Nao exige autorizar o acesso a arquivos. "
+                "Duracao maxima: 5 minutos. Desmarcar, fechar a Luna, atualizar ou usar PARADA DE "
+                "EMERGENCIA revoga. Nunca digite senhas ou dados privados: o texto enviado "
+                "permanece na fila privada GitHub. O Windows ainda pode bloquear telas protegidas. "
+                "Atalhos de sistema e comandos livres nao estao habilitados.\n\n"
+                "Deseja autorizar agora?"):
+                self.graphics_var.set(False)
+                return
+            if (not self.worker or self.worker.pid != pid or self.worker.poll() is not None
+                    or self.update_phase is not None or stopped(STATE)):
+                raise graphics.GraphicsError("A ponte mudou. Autorize novamente.")
+            graphics.grant(STATE, cfg, pid)
+            self.graphics_var.set(True)
+        except (OSError, ValueError) as exc:
+            self.graphics_var.set(False)
+            messagebox.showerror("Controle da tela",
+                str(exc) if isinstance(exc, graphics.GraphicsError)
+                else "Nao foi possivel ativar o controle.")
+
     def start_transfer(self, mode):
         try:
             if not self.worker or self.worker.poll() is not None or self.update_phase is not None or stopped(STATE):
@@ -264,6 +315,9 @@ class Dashboard:
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                 errors="replace", shell=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.update_phase = "apply" if target else "check"
+            if target:
+                graphics.revoke(STATE)
+                self.graphics_var.set(False)
             self.update_text.set("Aplicando atualizacao..." if target else "Consultando GitHub...")
             self.root.after(500, self.poll_update)
         except (OSError, ValueError):
@@ -355,6 +409,8 @@ class Dashboard:
         self.update_target = None
         self.update_phase = None
         if restart:
+            # Graphical control NEVER survives an update, even if workspace does.
+            graphics.revoke(STATE)
             # Only an updater-confirmed successful restart may carry a one-use
             # workspace scope. Ordinary restarts have no access handoff.
             try:
@@ -385,6 +441,7 @@ class Dashboard:
             with instance_lock(STATE):
                 workspace.revoke(STATE)
                 transfer.revoke(STATE)
+                graphics.revoke(STATE)
                 clear_update_pause(STATE)
                 if stopped(STATE):
                     if not messagebox.askyesno("Liberar parada", "Liberar a parada de emergencia e iniciar a ponte?"):
@@ -448,6 +505,7 @@ class Dashboard:
             set_stop(STATE)
             workspace.revoke(STATE)
             transfer.revoke(STATE)
+            graphics.revoke(STATE)
             if self.capture and self.capture.poll() is None:
                 self.capture.terminate()
             if self.worker and self.worker.poll() is None:
@@ -535,6 +593,20 @@ class Dashboard:
                 pass
         self.workspace_var.set(bool(session))
         self.workspace_button.configure(state="normal" if session or (running and not busy and not stopped(STATE)) else "disabled")
+        graphic = None
+        if running and self.graphics_var.get():
+            try:
+                graphic = graphics.renew(STATE, self.worker.pid)
+            except OSError:
+                pass
+        self.graphics_var.set(bool(graphic))
+        self.graphics_button.configure(
+            state="normal" if graphic or (running and not busy and not stopped(STATE)) else "disabled")
+        if graphic:
+            remaining = max(0, int(graphic["deadline"] - time.time()))
+            self.graphics_text.set("ATIVO | Desktop e todos os programas | Restam " + str(remaining) + " s")
+        else:
+            self.graphics_text.set("Desativado | Controle separado do acesso ampliado")
         if session:
             self.workspace_text.set("ATIVO | Ate desativar ou fechar a Luna | " + session["root"])
         else:
@@ -641,6 +713,7 @@ class Dashboard:
             update_resume.discard(STATE)
             workspace.revoke(STATE)
             transfer.revoke(STATE)
+            graphics.revoke(STATE)
         except OSError:
             messagebox.showwarning("Luna", "Nao foi possivel remover a sessao local; ela expira automaticamente.")
         self.root.destroy()
