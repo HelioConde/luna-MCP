@@ -3,6 +3,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,7 +44,7 @@ class WorkspaceTests(unittest.TestCase):
     def test_session_default_revocable_and_expiring(self):
         self.assertTrue(self.run_action("workspace_session")["active"])
         self.assertIsNone(w.active(self.state, self.pid+1))
-        self.assertIsNone(w.active(self.state, self.pid, self.session["expires"]))
+        self.assertIsNone(w.active(self.state, self.pid, self.session["heartbeat"] + w.PANEL_LEASE_SECONDS))
         w.revoke(self.state)
         with self.assertRaises(w.WorkspaceError):
             w.run(self.request("workspace_session"), self.state, self.pid, self.issue)
@@ -120,6 +121,64 @@ class WorkspaceTests(unittest.TestCase):
             return
         with self.assertRaises(w.WorkspaceError):
             self.run_action("workspace_read", "symlink.txt", offset=0)
+
+    def test_continues_beyond_one_hour_only_with_live_panel_renewal(self):
+        started = self.session["heartbeat"]
+        for seconds in range(30, 7230, 30):
+            current = w.renew(self.state, self.pid, now=started + seconds)
+            self.assertIsNotNone(current)
+            self.assertEqual(current["id"], self.session["id"])
+        current = w.active(self.state, self.pid, now=started + 7200)
+        self.assertIsNotNone(current)
+        with patch.object(w, "panel_alive", return_value=False):
+            self.assertIsNone(w.active(self.state, self.pid, now=started + 7200))
+            self.assertIsNone(w.renew(self.state, self.pid, now=started + 7200))
+        self.assertIsNone(w.active(self.state, self.pid, now=started + 7200 + w.PANEL_LEASE_SECONDS))
+        w.revoke(self.state)
+        self.assertIsNone(w.renew(self.state, self.pid, now=started + 7200))
+
+    def test_revoke_and_stop_never_renew(self):
+        w.revoke(self.state)
+        self.assertIsNone(w.renew(self.state, self.pid))
+        self.assertFalse(w.marker(self.state).exists())
+        w.create_session(self.state, self.root, self.pid)
+        set_stop(self.state)
+        self.assertIsNone(w.renew(self.state, self.pid))
+
+    def test_disk_scope_protects_system_and_other_profiles(self):
+        disk = self.base / "disk"
+        disk.mkdir()
+        owner = disk / "Users" / "Owner"
+        owner.mkdir(parents=True)
+        (owner / "Documents").mkdir()
+        (owner / "AppData").mkdir()
+        (disk / "Users" / "Other").mkdir()
+        (disk / "Windows").mkdir()
+        (disk / "Program Files").mkdir()
+        (disk / "Projects").mkdir()
+        (disk / "OTHER~9").mkdir()
+        install = disk / "InstalledLuna"
+        install.mkdir()
+        local_state = disk / "PrivateState"
+        local_state.mkdir()
+        with patch.object(w, "is_c_drive_root", side_effect=lambda p: Path(p) == disk), patch.object(w.Path, "home", return_value=owner), patch.object(w, "ROOT", install):
+            self.assertEqual(w.validate_root(disk, local_state), disk)
+            self.assertEqual(w.locate(disk, "Projects", local_state), disk / "Projects")
+            self.assertEqual(w.locate(disk, "Users/Owner/Documents", local_state), owner / "Documents")
+            for path in ("Windows", "Program Files", "Users/Other", "Users/Owner/AppData",
+                         "OTHER~9", "InstalledLuna", "PrivateState"):
+                with self.subTest(path=path):
+                    with self.assertRaises(w.WorkspaceError):
+                        w.locate(disk, path, local_state)
+            session = w.create_session(local_state, disk, self.pid)
+            req = {"v": 1, "action": "workspace_list", "session": session["id"], "path": ""}
+            issue = dict(self.issue, created_at=datetime.now(timezone.utc).isoformat())
+            entries = w.run(req, local_state, self.pid, issue)["entries"]
+            self.assertEqual({entry["name"] for entry in entries}, {"Projects", "Users"})
+
+    @unittest.skipUnless(os.name == "nt", "Windows drive test")
+    def test_real_c_root_validates_without_file_mutation(self):
+        self.assertEqual(w.validate_root("C:/", self.state), Path("C:/"))
 
     def test_root_protected(self):
         with self.assertRaises(w.WorkspaceError):

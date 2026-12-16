@@ -1,6 +1,5 @@
 """Luna's local Tk dashboard. No web server, no additional AI provider."""
 import os
-import time
 import luna_workspace as workspace
 import argparse
 import json
@@ -52,7 +51,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.7", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.8", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -87,7 +86,7 @@ class Dashboard:
         workspace_row = tk.Frame(root, bg=BG)
         workspace_row.pack(fill="x", padx=22, pady=(0, 10))
         self.workspace_var = tk.BooleanVar(value=False)
-        self.workspace_button = ttk.Checkbutton(workspace_row, text="Acesso ampliado (1 hora)", variable=self.workspace_var, command=self.toggle_workspace)
+        self.workspace_button = ttk.Checkbutton(workspace_row, text="Acesso ampliado (enquanto ativo)", variable=self.workspace_var, command=self.toggle_workspace)
         self.workspace_button.pack(side="left", padx=(0, 12))
         self.workspace_text = tk.StringVar(value="Desativado")
         tk.Label(workspace_row, textvariable=self.workspace_text, fg=ACCENT, bg=BG, wraplength=520, justify="left").pack(side="left", fill="x", expand=True)
@@ -162,15 +161,25 @@ class Dashboard:
             cfg = load_config(STATE / "config.json")
             if not workspace.supported(cfg):
                 raise workspace.WorkspaceError("O acesso ampliado exige a fila privada vinculada e o ID de autor verificado.")
-            chosen = filedialog.askdirectory(title="Escolher pasta de projeto autorizada", mustexist=True)
+            choice = messagebox.askyesnocancel("Escopo do acesso",
+                "Autorizar arquivos acessiveis no disco local C: inteiro?\n\n"
+                "Sim: disco C: (com exclusoes de seguranca).\n"
+                "Nao: escolher uma pasta especifica.\n"
+                "Cancelar: manter desativado.")
+            if choice is None:
+                self.workspace_var.set(False)
+                return
+            chosen = "C:/" if choice else filedialog.askdirectory(title="Escolher pasta autorizada", mustexist=True)
             if not chosen:
                 self.workspace_var.set(False)
                 return
             path = workspace.validate_root(chosen, STATE)
             if not messagebox.askyesno("Autorizar acesso ampliado",
-                "Durante 1 hora, o ChatGPT podera listar, ler, criar e editar arquivos de texto nesta pasta sem confirmacao a cada acao. "
-                "Pedidos e respostas ficam na fila privada GitHub; nao autorize uma pasta com segredos. "
-                "Acoes ja efetuadas nao serao desfeitas ao desativar. Nao permite comandos de terminal, exclusao, nem outras pastas.\n\nPasta: " + str(path)):
+                "Sem prazo fixo: enquanto esta caixa estiver marcada e o painel e a ponte estiverem ativos, "
+                "o ChatGPT podera listar, ler, criar e editar arquivos de texto no local autorizado, sem nova confirmacao a cada acao. "
+                "Pedidos e respostas ficam na fila privada GitHub. Evite dados pessoais e segredos; os filtros nao identificam todos. "
+                "Diretorios protegidos, terminal livre e exclusao continuam bloqueados. Desmarcar, fechar, parar ou reiniciar revoga o acesso. "
+                "Acoes ja efetuadas nao serao desfeitas.\n\nLocal autorizado: " + str(path)):
                 self.workspace_var.set(False)
                 return
             if not self.worker or self.worker.pid != worker_pid or self.worker.poll() is not None or self.update_phase is not None:
@@ -397,14 +406,18 @@ class Dashboard:
         self.auto_button.configure(state="disabled" if busy else "normal")
         self.check_button.configure(state="disabled" if busy else "normal")
         self.review_button.configure(state="disabled" if busy else "normal")
-        session = workspace.active(STATE, self.worker.pid) if running else None
+        session = None
+        if running and self.workspace_var.get():
+            try:
+                session = workspace.renew(STATE, self.worker.pid)
+            except OSError:
+                pass
         self.workspace_var.set(bool(session))
         self.workspace_button.configure(state="normal" if session or (running and not busy and not stopped(STATE)) else "disabled")
         if session:
-            remaining = max(0, int(session["expires"] - time.time()))
-            self.workspace_text.set("ATIVO | " + str((remaining + 59)//60) + " min restantes | " + session["root"])
+            self.workspace_text.set("ATIVO | Ate desativar ou fechar a Luna | " + session["root"])
         else:
-            self.workspace_text.set("Desativado | Somente pasta autorizada")
+            self.workspace_text.set("Desativado | Disco C: ou pasta autorizada")
         if not review_enabled(STATE):
             self.review_text.set("Desativadas")
         elif not auto_enabled(STATE) or stopped(STATE):

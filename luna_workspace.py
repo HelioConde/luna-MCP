@@ -1,4 +1,4 @@
-"""Temporary, locally approved project workspace access over the private queue.
+"""Locally approved workspace access while the dashboard is active.
 
 No arbitrary shell, deletion, binary transfer or access to the Luna installation.
 Remote requests are explicit file operations; all output stays in the private queue.
@@ -20,7 +20,8 @@ TITLE = "LUNA WORKSPACE"
 REPO = "helioconde/luna-control"
 REPO_ID = 1499173129
 OWNER_ID = 68510529
-DURATION = 3600
+PANEL_LEASE_SECONDS = 45
+PANEL_RENEW_SECONDS = 10
 MAX_FILE = 256 * 1024
 MAX_WRITE = 3500
 MAX_READ = 4000
@@ -31,6 +32,11 @@ TEXT_EXT = {".txt", ".md", ".rst", ".gd", ".gdshader", ".tscn", ".tres", ".godot
             ".c", ".cpp", ".h", ".hpp", ".rs", ".go", ".swift", ".kt", ".lua", ".glsl"}
 EXCLUDED = {"node_modules", "venv", "dist", "build", "__pycache__", "luna-mcp", "lunamcp",
             "windows", "program files", "program files (x86)", "programdata"}
+DISK_EXCLUDED = {"appdata", "system volume information", "$recycle.bin", "recovery", "boot", "efi",
+                 "perflogs", "documents and settings", "msocache", "windows.old", "config.msi",
+                 "startup", "start menu", "system32", "syswow64", "sysnative", "system", "drivers",
+                 "windowsapps", "wpsystem", "msixvc", "temp", "tmp"}
+SHORT_ALIAS = re.compile(r"[^.]*~[0-9]+(?:\..*)?\Z", re.I)
 SECRET_WORDS = {"credentials", "credential", "secrets", "secret", "password", "passwords",
                 "token", "tokens", "privatekey", "private_key", "auth", "apikey", "api_key"}
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -77,10 +83,13 @@ def reject_reparse(path, allow_missing=False):
         raise WorkspaceError("Links e pontos de reanalise nao permitidos.")
     return info
 
+def is_c_drive_root(path):
+    return os.name == "nt" and Path(path) == Path("C:\\")
+
 def validate_root(path, state):
     raw = Path(path)
-    if not raw.is_absolute() or raw == Path(raw.anchor):
-        raise WorkspaceError("Escolha uma pasta de projeto, nao a raiz de um disco.")
+    if not raw.is_absolute() or (raw == Path(raw.anchor) and not is_c_drive_root(raw)):
+        raise WorkspaceError("Escolha uma pasta ou a raiz do disco local C:.")
     for p in (raw, *raw.parents):
         reject_reparse(p)
         if p != Path(p.anchor) and not safe_name(p.name):
@@ -89,9 +98,33 @@ def validate_root(path, state):
     if not resolved.is_dir():
         raise WorkspaceError("Escolha uma pasta existente.")
     for protected in (ROOT, Path(state).resolve()):
-        if resolved == protected or protected in resolved.parents or resolved in protected.parents:
+        if resolved == protected or protected in resolved.parents or (resolved in protected.parents and not is_c_drive_root(resolved)):
             raise WorkspaceError("Nao e possivel autorizar a propria Luna ou seus dados.")
     return resolved
+
+def protected_target(root, path, state):
+    """Apply checks to both lexical and resolved names, including disk-wide scope."""
+    for target in (path, path.resolve(strict=False)):
+        if target != root and root not in target.parents:
+            raise WorkspaceError("Caminho fora da pasta autorizada.")
+        for protected in (ROOT, Path(state).resolve()):
+            if target == protected or protected in target.parents:
+                raise WorkspaceError("Dados da propria Luna protegidos.")
+        if not is_c_drive_root(root):
+            continue
+        relative = target.relative_to(root)
+        if any(not safe_name(x) or x.casefold() in DISK_EXCLUDED or SHORT_ALIAS.fullmatch(x)
+               for x in relative.parts):
+            raise WorkspaceError("Diretorio de sistema ou nome protegido.")
+        if relative.parts and target.exists():
+            info = reject_reparse(target)
+            if getattr(info, "st_file_attributes", 0) & 0x6:
+                raise WorkspaceError("Arquivo ou pasta de sistema/oculta protegida.")
+        users = root / "Users"
+        if users in target.parents:
+            home = Path.home().resolve(strict=False)
+            if target != home and home not in target.parents:
+                raise WorkspaceError("Perfil de outro usuario protegido.")
 
 def marker(state):
     return Path(state) / "WORKSPACE_SESSION.json"
@@ -105,7 +138,11 @@ def create_session(state, path, worker_pid, now=None):
     root = validate_root(path, state)
     now = time.time() if now is None else now
     data = {"id": secrets.token_hex(16), "root": str(root), "pid": int(worker_pid),
-            "issued": int(now), "expires": int(now) + DURATION}
+            "panel_pid": os.getpid(), "issued": int(now), "heartbeat": int(now)}
+    save_session(state, data)
+    return data
+
+def save_session(state, data):
     state = Path(state)
     state.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=state, prefix="workspace-", suffix=".tmp")
@@ -115,7 +152,32 @@ def create_session(state, path, worker_pid, now=None):
         os.replace(temp, marker(state))
     finally:
         Path(temp).unlink(missing_ok=True)
-    return data
+
+def panel_alive(pid):
+    if type(pid) is not int or pid <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+            k32.WaitForSingleObject.restype = wintypes.DWORD
+            k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            k32.CloseHandle.restype = wintypes.BOOL
+            handle = k32.OpenProcess(0x00100000, False, pid)
+            if not handle:
+                return False
+            try:
+                return k32.WaitForSingleObject(handle, 0) == 258
+            finally:
+                k32.CloseHandle(handle)
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError, OverflowError):
+        return False
 
 def active(state, pid, now=None):
     if stopped(state) or update_paused(state):
@@ -124,14 +186,25 @@ def active(state, pid, now=None):
     try:
         d = json.loads(marker(state).read_text(encoding="utf-8"))
         if (type(d["pid"]) is not int or d["pid"] != pid
+                or not panel_alive(d["panel_pid"])
                 or not SESSION.fullmatch(d["id"]) or not isinstance(d["root"], str)
-                or type(d["issued"]) is not int or type(d["expires"]) is not int
-                or d["expires"] - d["issued"] != DURATION
-                or not d["issued"] <= now < d["expires"]):
+                or type(d["issued"]) is not int or type(d["heartbeat"]) is not int
+                or not d["issued"] <= d["heartbeat"] <= now < d["heartbeat"] + PANEL_LEASE_SECONDS):
             return None
         return d
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+def renew(state, pid, now=None):
+    """Keep an explicitly approved session alive only while its dashboard runs."""
+    now = time.time() if now is None else now
+    data = active(state, pid, now)
+    if not data:
+        return None
+    if now - data["heartbeat"] >= PANEL_RENEW_SECONDS:
+        data["heartbeat"] = int(now)
+        save_session(state, data)
+    return data
 
 def parse_issue(issue, cfg, repo_id):
     if not supported(cfg) or repo_id != REPO_ID:
@@ -193,15 +266,16 @@ def authorize(state, pid, req, issue=None, now=None):
             raise WorkspaceError("Data da solicitacao invalida.")
     return d
 
-def locate(root, relative, missing=False):
+def locate(root, relative, state, missing=False):
     path = root
-    for i, part in enumerate(parts(relative)):
+    components = parts(relative)
+    for i, part in enumerate(components):
         path = path / part
-        info = reject_reparse(path, allow_missing=missing and i == len(parts(relative)) - 1)
-        if info is not None and i != len(parts(relative)) - 1 and not stat.S_ISDIR(info.st_mode):
+        info = reject_reparse(path, allow_missing=missing and i == len(components) - 1)
+        protected_target(root, path, state)
+        if info is not None and i != len(components) - 1 and not stat.S_ISDIR(info.st_mode):
             raise WorkspaceError("Pasta intermediaria invalida.")
-    if root not in path.resolve(strict=False).parents and path != root:
-        raise WorkspaceError("Caminho fora da pasta autorizada.")
+    protected_target(root, path, state)
     return path
 
 def text_file(path):
@@ -227,10 +301,10 @@ def run(req, state, pid, issue):
     d = authorize(state, pid, req, issue)
     a = req["action"]
     if a == "workspace_session":
-        return {"active": True, "session": d["id"], "expires_utc": datetime.fromtimestamp(d["expires"], timezone.utc).isoformat(),
-                "scope": "workspace", "actions": ["workspace_list", "workspace_read", "workspace_write", "workspace_replace", "workspace_mkdir"]}
+        return {"active": True, "session": d["id"], "expires_utc": None, "session_mode": "until_revoked_or_panel_closed",
+                "scope": "disk_c" if is_c_drive_root(d["root"]) else "workspace", "actions": ["workspace_list", "workspace_read", "workspace_write", "workspace_replace", "workspace_mkdir"]}
     root = validate_root(d["root"], state)
-    path = locate(root, req["path"], missing=a in ("workspace_write", "workspace_mkdir"))
+    path = locate(root, req["path"], state, missing=a in ("workspace_write", "workspace_mkdir"))
     if a == "workspace_list":
         if not path.is_dir():
             raise WorkspaceError("Caminho nao e pasta.")
@@ -240,6 +314,7 @@ def run(req, state, pid, issue):
                 continue
             try:
                 info = reject_reparse(child)
+                protected_target(root, child, state)
                 if stat.S_ISDIR(info.st_mode):
                     entries.append({"name": child.name, "kind": "directory"})
                 elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and child.suffix.casefold() in TEXT_EXT:
@@ -259,7 +334,7 @@ def run(req, state, pid, issue):
                 "next_offset": offset+len(chunk) if offset+len(chunk)<len(txt) else None}
     if a == "workspace_mkdir":
         authorize(state, pid, req, issue)
-        path = locate(root, req["path"], missing=True)
+        path = locate(root, req["path"], state, missing=True)
         path.mkdir()
         return {"created": True}
     if path.suffix.casefold() not in TEXT_EXT:
@@ -288,7 +363,7 @@ def run(req, state, pid, issue):
             f.write(data)
         authorize(state, pid, req, issue)
         root = validate_root(d["root"], state)
-        path = locate(root, req["path"], missing=True)
+        path = locate(root, req["path"], state, missing=True)
         if existed:
             raw, _ = text_file(path)
             if digest(raw) != expected:
