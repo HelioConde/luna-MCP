@@ -410,6 +410,11 @@ class Dashboard:
             self.workspace_var.set(True)
             self.update_text.set("Atualizada | acesso ampliado restaurado automaticamente")
         except (OSError, ValueError):
+            # A failed verification must never leave an unconfirmed session behind.
+            try:
+                workspace.revoke(STATE)
+            except OSError:
+                pass
             self.workspace_var.set(False)
             self.update_text.set("Atualizada; acesso ampliado precisa ser autorizado novamente")
 
