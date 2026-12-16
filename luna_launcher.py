@@ -18,6 +18,7 @@ def main():
                 args.extend(["--resume-workspace", workspace_token])
         code = subprocess.call(args, cwd=str(ROOT), shell=False)
         if code not in (75, 76):
+            update_resume.discard(STATE)
             return code
         resume = code == 76
         workspace_token = update_resume.peek_token(STATE) if resume else None
