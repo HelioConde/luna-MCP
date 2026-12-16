@@ -128,11 +128,14 @@ def main():
     parser.add_argument("--capture-local", required=True)
     args = parser.parse_args()
     from luna_bridge import STATE, load_config
-    from luna_history import stopped
+    from luna_history import stopped, update_paused, instance_lock
     if stopped(STATE):
         raise SystemExit("Parada de emergencia ativa.")
     try:
-        capture_local(load_config(STATE / "config.json"), args.capture_local)
+        with instance_lock(STATE / "capture"):
+            if stopped(STATE) or update_paused(STATE):
+                raise RuntimeError("Parada ou manutencao ativa.")
+            capture_local(load_config(STATE / "config.json"), args.capture_local)
     except Exception as exc:
         raise SystemExit("Falha na captura: " + type(exc).__name__)
     print("PNG salvo localmente. Nenhuma imagem enviada ao GitHub.")
