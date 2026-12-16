@@ -32,9 +32,11 @@ def validate_permissions(cfg):
 
 def capabilities(cfg, unattended=False):
     return {
-        "actions": ["status", "capabilities", "project_status", "open_app"],
+        "actions": ["status", "capabilities", "project_status", "open_app", "window_status"],
         "apps": sorted(cfg.get("apps", {})),
         "projects": sorted(cfg.get("projects", {})),
+        "windows_mcp_enabled": cfg.get("windows_mcp", {}).get("enabled", False),
+        "observed_apps": sorted(cfg.get("windows_mcp", {}).get("observed_apps", {})),
         "unattended": unattended,
         "unattended_apps": sorted(cfg.get("unattended_apps", [])) if unattended else [],
     }
