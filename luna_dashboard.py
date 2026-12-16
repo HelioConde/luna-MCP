@@ -8,7 +8,7 @@ from tkinter import ttk, messagebox
 from pathlib import Path
 
 from luna_bridge import STATE, load_config
-from luna_history import recent, stopped, set_stop, clear_stop
+from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock
 
 ROOT = Path(__file__).resolve().parent
 BG, PANEL, TEXT, MUTED, ACCENT = "#101822", "#172533", "#e4edf5", "#8ea6bd", "#61d5ee"
@@ -67,10 +67,11 @@ class Dashboard:
         try:
             load_config(STATE / "config.json")
             STATE.mkdir(parents=True, exist_ok=True)
-            if stopped(STATE):
-                if not messagebox.askyesno("Liberar parada", "Liberar a parada de emergencia e iniciar a ponte?"):
-                    return
-                clear_stop(STATE)
+            with instance_lock(STATE):
+                if stopped(STATE):
+                    if not messagebox.askyesno("Liberar parada", "Liberar a parada de emergencia e iniciar a ponte?"):
+                        return
+                    clear_stop(STATE)
             with (STATE / "worker.log").open("w", encoding="utf-8") as log:
                 self.worker = subprocess.Popen(
                     [sys.executable, "-u", str(ROOT / "luna_bridge.py"), "--unattended"],
@@ -116,7 +117,12 @@ class Dashboard:
         if stopped(STATE):
             self.status.set("PARADA ATIVA")
         elif running:
-            self.status.set("PROCESSO LOCAL ATIVO | Conexao remota ainda nao confirmada")
+            health = read_health(STATE, self.worker.pid)
+            self.status.set({
+                "connected": "ONLINE | Consulta a fila privada confirmada",
+                "error": "FALHA DE CONEXAO | Consulte o log",
+                "stale": "AGUARDANDO | Ultima consulta desatualizada",
+            }.get(health, "INICIANDO | Conexao ainda nao confirmada"))
         elif self.worker is not None:
             self.status.set("PONTE ENCERRADA | Consulte o log")
         else:
