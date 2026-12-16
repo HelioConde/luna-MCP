@@ -33,7 +33,7 @@ Permitir que o ChatGPT Web fale direto com a Luna no Windows por MCP, sem espera
 
 ## Abordagens consideradas
 
-1. **Túnel Cloudflare + OAuth embutido na Luna (escolhida).** A Luna é o próprio servidor de autorização, com consentimento no painel. Sem conta de terceiros para o login, segue o modelo de autorização local do projeto. Custo: implementar o provider OAuth (registro, código, PKCE, tokens) e testes.
+1. **Túnel (Tailscale Funnel, ver abaixo) + OAuth embutido na Luna (escolhida).** A Luna é o próprio servidor de autorização, com consentimento no painel. Sem conta de terceiros para o login, segue o modelo de autorização local do projeto. Custo: implementar o provider OAuth (registro, código, PKCE, tokens) e testes.
 2. **Túnel + Cloudflare Access como provedor OAuth.** Menos código, mas depende de conta Zero Trust, domínio e configuração externa; o consentimento sai do PC e vai para o painel da Cloudflare. Descartada por fugir da autorização local.
 3. **Sem autenticação com URL secreta.** Descartada: viola o anti-objetivo principal.
 
@@ -45,12 +45,12 @@ Escolha: abordagem 1, aprovada pelo usuário em 16/12/2026.
 
 - `luna_remote_auth.py` (raiz, sem dependências externas, testável): estado e regras OAuth de usuário único.
 - `integracoes/luna_remote_mcp.py`: servidor MCP Streamable HTTP em `127.0.0.1` (porta configurável, padrão 8765), reutilizando as ferramentas do servidor stdio e plugando o provider de `luna_remote_auth`.
-- Túnel: a Luna inicia `cloudflared` como processo filho só enquanto a opção estiver ligada, e o encerra ao revogar.
+- Túnel: a Luna liga o Tailscale Funnel só enquanto a opção estiver ligada, e o desliga ao revogar.
 - Painel: nova linha **"ChatGPT direto (MCP remoto)"** com estado, URL pública para copiar e, quando houver pedido, o código e o botão **Autorizar**.
 
 ### Processos (decisão do Claude)
 
-- O painel inicia `integracoes/luna_remote_mcp.py` como processo filho ao ligar a opção; esse processo inicia o `cloudflared` como neto e o encerra ao sair.
+- O painel inicia `integracoes/luna_remote_mcp.py` como processo filho ao ligar a opção; o painel liga/desliga o Funnel.
 - Painel e servidor conversam só por arquivos no diretório de estado (pedido pendente, aprovação, concessão), como `luna_graphics`. O servidor consulta a cada 1 s enquanto um `/authorize` aguarda.
 - O painel precisa ficar aberto: ele renova o lease; ao fechar o painel ou ao parar a ponte, o servidor detecta lease vencido em até 45 s, apaga o estado e encerra o túnel. O painel também mata o processo filho ao desligar a opção ou ao sair.
 
@@ -82,11 +82,24 @@ Escolha: abordagem 1, aprovada pelo usuário em 16/12/2026.
 - `status` da fila e `luna_status` passam a informar `remote_mcp_active` (booleano), sem URL nem tokens.
 - Histórico local registra conexões aprovadas/recusadas e chamadas de ferramenta (nome, horário, resultado), sem conteúdo de arquivo.
 
-### Túnel
+### Túnel (Tailscale Funnel — decisão do usuário em 16/12/2026)
 
-- `cloudflared` é binário externo, instalado pelo usuário. Igual a `luna_windows.py` (decisão do Claude): um configurador com confirmação grava caminho e SHA-256 no config local; se o hash não bater (ex.: o `cloudflared` se atualizou), a Luna recusa e o painel pede para rodar o configurador de novo. Sem confiança automática no primeiro uso.
-- Modo padrão: túnel rápido (`cloudflared tunnel --url http://127.0.0.1:PORTA`), URL aleatória lida da saída do processo e usada como `issuer_url`. A URL muda a cada ativação, então o conector precisa ser recriado a cada vez.
-- Modo opcional: túnel nomeado com domínio próprio (`remote_mcp.tunnel_token` + `remote_mcp.public_url` no config), URL fixa.
+O túnel rápido da Cloudflare (trycloudflare) falhou em 16/12/2026 com erro 1016 (nome público nunca criado) e a conta Cloudflare do usuário não tem domínio. Trocado por Tailscale Funnel, já instalado e logado neste PC.
+
+- URL fixa: `https://<DNSName de tailscale status --json>/mcp` (hoje `https://conde.tailbb8698.ts.net/mcp`). O conector do ChatGPT é criado uma vez e reaproveitado.
+- Ligar: `tailscale funnel --bg PORTA`. Desligar: `tailscale funnel --https=443 off`. Tailscale roda como serviço do Windows; a Luna não mantém processo filho de túnel.
+- Binário em caminho fixo `%ProgramFiles%\Tailscale\tailscale.exe` (pasta protegida por administrador). Sem pin de SHA-256: o Tailscale se atualiza sozinho e quebraria o hash a cada versão (decisão do Claude, substitui a regra do `cloudflared`).
+- Falha fechada: como o Funnel é persistente no serviço, o painel desliga o Funnel ao iniciar, ao desligar a opção, ao sair, na parada de emergência e na atualização. Se a Luna travar com Funnel ligado e o servidor fora, o público recebe 502 (nada exposto); se o servidor estiver vivo, o lease vencido (45 s) já revoga tokens.
+- Recusa ativar se o Funnel da porta 443 já estiver em uso por outra configuração do usuário.
+
+### Resultados do protótipo (16/12/2026)
+
+- Conta do usuário aceita conector MCP personalizado com OAuth, em Configurações → Plugins (sem Developer mode); `luna_ping` chamado com sucesso pelo ChatGPT Web.
+- `redirect_uri` real: `https://chatgpt.com/connector/oauth/<id>` → allowlist por host `chatgpt.com` (caminho varia).
+- ChatGPT envia `resource=https://…/mcp` → usar `validate_token_resource=True`.
+- ChatGPT consulta `/.well-known/openid-configuration` (404 é aceito) e registra o cliente com nome `ChatGPT`.
+- Robôs varreram o endereço público minutos depois de abrir (`.env`, `.git/config`, painéis admin): confirma que nenhuma rota além das do MCP/OAuth deve existir e que a aprovação no painel é obrigatória.
+- `mcp` 1.30.0 (dentro de `>=1.9,<2`) tem tudo o que é preciso; não subir para 2.x nesta versão.
 
 ## Testes
 
@@ -99,4 +112,3 @@ Escolha: abordagem 1, aprovada pelo usuário em 16/12/2026.
 
 - Estrutura interna do provider e formato do arquivo de estado (seguir o estilo de `luna_graphics`/`luna_workspace`).
 - Texto exato do painel e da página de autorização.
-- Detalhe de como ler a URL do túnel rápido na saída do `cloudflared`.
