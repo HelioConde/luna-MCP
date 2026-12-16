@@ -1,4 +1,4 @@
-"""Luna MCP v0.1: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.2: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from luna_tools import (valid_alias, validate_permissions, capabilities,
+                        fresh_mutation, disk_summary, project_status)
 
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
@@ -23,14 +25,15 @@ def load_config(path):
         raise ValueError("Use um repositorio privado separado do codigo.")
     if not re.fullmatch(r"[A-Za-z0-9-]+", cfg.get("allowed_author", "")):
         raise ValueError("Configure allowed_author.")
-    if not isinstance(cfg.get("apps", {}), dict):
-        raise ValueError("apps deve ser um objeto.")
+    validate_permissions(cfg)
     return cfg
 
-def parse_issue(issue, author):
+def parse_issue(issue, author, author_id=None):
     if ("pull_request" in issue or issue.get("title") != TITLE
         or issue.get("state") != "open"
         or (issue.get("user") or {}).get("login", "").casefold() != author.casefold()):
+        return None
+    if author_id is not None and (issue.get("user") or {}).get("id") != author_id:
         return None
     body = issue.get("body") or ""
     if len(body) > 5000:
@@ -42,8 +45,11 @@ def parse_issue(issue, author):
     if not isinstance(data, dict) or type(data.get("v")) is not int or data["v"] != 1:
         return None
     action = data.get("action")
-    if action == "status" and set(data) == {"v", "action"}:
+    if action in ("status", "capabilities") and set(data) == {"v", "action"}:
         return data
+    if action == "project_status" and set(data) == {"v", "action", "project"}:
+        if valid_alias(data["project"]):
+            return data
     if action == "open_app" and set(data) == {"v", "action", "app"}:
         if isinstance(data["app"], str) and re.fullmatch(r"[a-z0-9_-]{1,40}", data["app"]):
             return data
@@ -59,9 +65,9 @@ def claim(db, repo_id, issue_id):
     return cur.rowcount == 1
 
 def status():
-    return {"online": True, "system": platform.system(), "version": "0.1.0",
+    return {"online": True, "system": platform.system(), "version": "0.2.0",
             "openclaw_cli_on_path": bool(shutil.which("openclaw")),
-            "approval_required_for_changes": True}
+            **disk_summary()}
 
 def executable(value):
     p = Path(value)
@@ -74,25 +80,37 @@ def child_env():
             if k.upper() not in {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}}
 
 def approve(question):
-    return input(question + " [digite SIM]: ").strip() == "SIM"
+    try:
+        return input(question + " [digite SIM]: ").strip() == "SIM"
+    except EOFError:
+        return False
 
-def execute(req, cfg):
+def execute(req, cfg, unattended=False):
     action = req["action"]
     if action == "status":
         return json.dumps(status(), ensure_ascii=True)
+    if action == "capabilities":
+        return json.dumps(capabilities(cfg, unattended), ensure_ascii=True)
+    if action == "project_status":
+        return json.dumps(project_status(req["project"], cfg), ensure_ascii=True)
     if action == "open_app":
         app = req["app"]
         path = cfg.get("apps", {}).get(app)
         if not path:
             return "Aplicativo nao autorizado."
         exe = executable(path)
-        if not approve("Abrir " + repr(app) + " (" + repr(exe) + ")?"):
+        if unattended:
+            if app not in cfg.get("unattended_apps", []):
+                return "Aplicativo exige confirmacao local; modo remoto recusou."
+        elif not approve("Abrir " + repr(app) + " (" + repr(exe) + ")?"):
             return "Recusado localmente."
         subprocess.Popen([exe], cwd=str(Path(exe).parent), shell=False,
                          env=child_env(), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return "Solicitacao de abertura iniciada."
     if action == "ask_openclaw":
+        if unattended:
+            return "OpenClaw requer modo interativo e confirmacao local."
         # Never pass remote text to a Windows command shell.
         oc = cfg.get("openclaw", {})
         if not oc.get("enabled", False):
@@ -160,25 +178,42 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=str(STATE / "config.json"))
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--unattended", action="store_true", help="Somente consultas e apps pre-autorizados; nunca pergunta no terminal.")
+    parser.add_argument("--doctor", action="store_true", help="Verifica configuracao e fila sem executar tarefas.")
     args = parser.parse_args()
     cfg = load_config(args.config)
     gh = GitHub(cfg["repository"])
     gh.ensure_private()
+    if args.doctor:
+        user = gh.api("user")
+        if user.get("login", "").casefold() != cfg["allowed_author"].casefold():
+            raise PermissionError("Login do GitHub CLI diferente do autor configurado.")
+        if cfg.get("allowed_author_id", user.get("id")) != user.get("id"):
+            raise PermissionError("ID GitHub diferente do autor configurado.")
+        repo = gh.api("repos/" + cfg["repository"])
+        if repo.get("has_issues") is not True:
+            raise ValueError("Habilite Issues na fila.")
+        print("OK: fila privada, Issues habilitadas, identidade conferida.")
+        print(json.dumps(capabilities(cfg, args.unattended), ensure_ascii=True))
+        return 0
     STATE.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(STATE / "queue.sqlite3", timeout=30)
-    print("Luna online. Ctrl+C encerra a ponte. Acoes exigem confirmacao local.")
+    print("Luna online. Ctrl+C encerra a ponte. Modo: " + ("remoto restrito" if args.unattended else "interativo"), flush=True)
     try:
         while True:
             try:
                 for issue in reversed(gh.issues()):
-                    req = parse_issue(issue, cfg["allowed_author"])
+                    req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
                     if req is None:
                         continue
                     gh.ensure_private()
                     if not claim(db, gh.repo_id, issue["id"]):
                         continue
                     try:
-                        result = execute(req, cfg)
+                        if req["action"] in ("open_app", "ask_openclaw") and not fresh_mutation(issue):
+                            result = "Solicitacao expirada (limite de 15 minutos para acoes)."
+                        else:
+                            result = execute(req, cfg, args.unattended)
                     except Exception as exc:
                         print("Falha local:", type(exc).__name__)
                         result = "Falha local: " + type(exc).__name__
