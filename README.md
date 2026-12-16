@@ -1,4 +1,4 @@
-# LUNA MCP — v0.4
+# LUNA MCP — v0.5
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -42,7 +42,25 @@ Se já configurou uma versão anterior, preserve os campos válidos; o campo ope
 - Parada de emergência: cria marcador STOP persistente e encerra o processo iniciado pelo painel. Outras instâncias atualizadas conferem esse marcador antes de executar novas operações. Não desfaz operações já iniciadas, não fecha aplicativos externos e não garante cancelamento de uma solicitação de rede em andamento.
 - Para liberar a parada, use Iniciar ponte e confirme. Se houver outra instância, encerre-a antes.
 
-Os dados ficam em %LOCALAPPDATA%\LunaMCP. A ponte usa um bloqueio de processo e o SQLite impede reivindicar a mesma issue duas vezes. Se uma tarefa for interrompida depois da reivindicação, analise antes de enviar nova issue. Não há reinício automático ou serviço oculto.
+Os dados ficam em %LOCALAPPDATA%\LunaMCP. A ponte usa um bloqueio de processo e o SQLite impede reivindicar a mesma issue duas vezes. Se uma tarefa for interrompida depois da reivindicação, analise antes de enviar nova issue. Não há serviço oculto nem inicialização automática com Windows. O painel pode reiniciar a própria Luna após uma atualização autorizada.
+
+## Atualizações automáticas (v0.5)
+
+Faça o último pull manual para instalar este atualizador. Encerre a versão anterior, execute `git pull --ff-only` na pasta da Luna e abra `painel.bat`. No painel, marque **Atualização automática** e confirme uma vez. A autorização fica em %LOCALAPPDATA%\LunaMCP\AUTO_UPDATE; desmarque para revogar. **Verificar agora** consulta a versão mesmo com a atualização automática desligada, sem instalar.
+
+A Luna verifica o GitHub ao abrir o painel e aproximadamente a cada 10 minutos enquanto ele estiver aberto. A ponte deve ser iniciada pelo painel para permitir pausa e retomada automáticas. O atualizador não funciona como serviço do Windows e não atualiza outros projetos.
+
+Fluxo:
+
+1. Verifica a raiz do repositório, origin oficial HTTPS, branch main, ausência de operações Git em andamento e árvore de trabalho limpa (inclusive arquivos não rastreados não ignorados).
+2. Consulta o SHA remoto e exige execução bem-sucedida do workflow tests.yml para aquele commit exato na main.
+3. Com a autorização local ativa, solicita que a ponte termine a tarefa já reivindicada antes de sair. Aguarda também capturas locais em andamento.
+4. Obtém o bloqueio de execução e captura, busca o commit exato e atualiza com fetch + merge --ff-only, equivalente a pull fast-forward. Não usa reset, stash, força, rebase ou troca de branch.
+5. Reinicia o painel através do launcher e retoma a ponte somente se estava ativa e a parada de emergência não estiver marcada.
+
+Se houver alterações locais, commits divergentes, falhas de rede, testes não aprovados, outra instância ativa ou parada de emergência, a atualização não prossegue. Não são baixadas automaticamente novas versões do Windows MCP nem instaladas dependências adicionais. Atualizações podem exigir intervenção manual quando houver mudanças de dependências. O histórico fica em %LOCALAPPDATA%\LunaMCP\update.log. Configuração, histórico SQLite e ambiente virtual são preservados.
+
+Apenas habilite o atualizador se confiar nos responsáveis pelo repositório: testes aprovados não equivalem a auditoria de segurança ou assinatura criptográfica do código. O mecanismo confia na branch main do repositório oficial. Não aceite alterações desconhecidas nessa branch. O marcador STOP impede iniciar ou continuar novas atualizações antes do merge; não interrompe um merge já iniciado.
 
 ## Ferramentas disponíveis ao ChatGPT
 
@@ -114,6 +132,8 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [ ] Ações gráficas autorizadas.
 - [ ] Consultas e edição de arquivos explicitamente permitidos.
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
+- [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
+- [ ] Validar atualização e reinício completos em Windows real.
 - [ ] Inicialização automática opcional, visível e revogável.
 
 ## Testes
