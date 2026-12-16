@@ -6,6 +6,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP, Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import luna_remote_auth as remote
 import luna_transfer as transfer
 from luna_history import read_health, stopped, update_paused
 
@@ -25,7 +26,8 @@ def luna_status() -> dict:
     pid = d.get("pid") if d else None
     return {"stopped": stopped(STATE), "maintenance": update_paused(STATE),
             "bridge": read_health(STATE, pid) if type(pid) is int else "unknown",
-            "file_offer_active": bool(type(pid) is int and transfer.active(STATE, pid))}
+            "file_offer_active": bool(type(pid) is int and transfer.active(STATE, pid)),
+            "remote_mcp_active": bool(remote.active(STATE))}
 
 @mcp.tool()
 def luna_transfer_info() -> dict:
