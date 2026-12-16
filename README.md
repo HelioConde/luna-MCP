@@ -1,4 +1,4 @@
-# LUNA MCP — v0.3
+# LUNA MCP — v0.4
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -53,6 +53,7 @@ Crie issues na fila privada com título LUNA e corpo JSON sem cercas de código:
 | Status | `{"v":1,"action":"status"}` |
 | Capacidades | `{"v":1,"action":"capabilities"}` |
 | Projeto Git | `{"v":1,"action":"project_status","project":"jogo"}` |
+| Janelas cadastradas | `{"v":1,"action":"window_status"}` |
 | Abrir aplicativo | `{"v":1,"action":"open_app","app":"notepad"}` |
 
 A resposta LUNA RESULT aparece nos comentários. Consulte-a em nova solicitação ao ChatGPT. A fila é consultada aproximadamente a cada 20 segundos, mais a latência de rede. Não há retorno automático garantido na mesma conversa.
@@ -68,23 +69,49 @@ Para cadastrar projetos e aplicativos, edite o JSON local. Exemplo de campos adi
 
 A consulta Git informa somente contagem de alterações rastreadas; não inclui nomes, conteúdo, arquivos não rastreados ou submódulos. Para permitir abertura remota, inclua explicitamente o alias cadastrado em apps na lista unattended_apps. Não cadastre interpretadores, instaladores, gerenciadores de credenciais nem programas que executem ações sensíveis ao iniciar. Aberturas expiram 15 minutos após criação da issue. O modo interativo iniciar.bat exige confirmação local para abrir aplicativos.
 
+## Windows MCP — integração direta (opcional)
+
+A Luna agora usa o servidor standalone [Windows MCP](https://github.com/sbroenne/mcp-windows) por stdio, sem outra IA. A integração está desativada por padrão.
+
+1. Baixe o ZIP correspondente à arquitetura do PC em [Releases](https://github.com/sbroenne/mcp-windows/releases).
+2. Compare o SHA256 do ZIP com o arquivo SHA256SUMS.txt publicado na mesma release; extraia para uma pasta local confiável.
+3. Encerre a ponte antiga e execute:
+
+```powershell
+.\preparar-mcp.bat
+.\configurar-windows-mcp.ps1 -ServerExe "C:\Tools\windows-mcp\Sbroenne.WindowsMcp.exe"
+.\painel.bat
+```
+
+O configurador exige confirmação e registra o SHA256 do executável extraído. A Luna recusa um binário alterado até nova autorização local. A verificação do ZIP contra a release é responsabilidade do usuário. Instalação de dependências requer internet. O ambiente virtual é usado pelos inicializadores quando presente.
+
+Para consultar janelas, adicione os aliases autorizados em windows_mcp.observed_apps no JSON local. Exemplo: `{"editor":"notepad","jogo":"godot"}`. Use os nomes reais dos processos, sem caminhos. Reinicie a ponte.
+
+Na fila privada, use título LUNA e corpo `{"v":1,"action":"window_status"}`. O resultado contém apenas o número de janelas visíveis por alias cadastrado, sem títulos, identificadores ou conteúdo. Se a versão instalada devolver formato incompatível, a consulta retorna erro, nunca a resposta bruta. O desktop deve estar desbloqueado.
+
+No painel, **Capturar PNG** solicita consentimento para captura da tela principal e permite escolher um novo arquivo local. Revise a imagem antes de compartilhá-la manualmente no ChatGPT. Não há envio automático de imagens pela fila, nem ferramenta remota de captura nesta versão.
+
+O adaptador usa as ferramentas documentadas window_management e screenshot_control do projeto externo. Não há controle de teclado/mouse nem execução arbitrária de ferramentas MCP. Os testes simulam respostas do servidor; a compatibilidade binária e captura real precisam de validação em Windows.
+
 ## Segurança
 
 Fila privada obrigatória, identificação de autor, formato JSON estrito, lista de ações e aliases autorizados, sem shell remoto livre. A fila é dedicada, somente os 100 pedidos abertos mais recentes são consultados. Não adicione colaboradores não confiáveis e não publique credenciais ou dados pessoais. Não exponha portas do PC diretamente à internet. O conector deve criar issues com a identidade autorizada; valide isso no primeiro teste real.
 
 ## Projetos de referência
 
-- [Windows MCP](https://github.com/sbroenne/mcp-windows): referência para futura integração direta de tela e interação gráfica, com consentimento e limites.
+- [Windows MCP](https://github.com/sbroenne/mcp-windows): dependência opcional para observação de janelas e captura local; controle gráfico futuro.
 - [OpenClaw](https://github.com/openclaw/openclaw): referência histórica, não instalar nesta fase. O antigo script experimental integracoes/registrar-windows-mcp.ps1 não integra o fluxo atual. O adaptador de IA foi retirado da ponte ativa na v0.3 e permanece apenas no histórico Git.
 
-Nenhuma biblioteca externa desses projetos foi incorporada nesta versão.
+Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação externa opcional, utilizada através do SDK MCP.
 
 ## Roadmap
 
 - [x] Ponte restrita e consultas básicas.
 - [x] Painel local, histórico e parada persistente.
 - [ ] Validar comunicação real ChatGPT Web ↔ Windows do usuário.
-- [ ] Integração direta com Windows MCP para visão e ações gráficas autorizadas.
+- [x] Adaptador direto Windows MCP e captura local (testes simulados).
+- [ ] Validar Windows MCP real e criar transporte seguro de imagens.
+- [ ] Ações gráficas autorizadas.
 - [ ] Consultas e edição de arquivos explicitamente permitidos.
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
 - [ ] Inicialização automática opcional, visível e revogável.
