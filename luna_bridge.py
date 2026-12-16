@@ -1,4 +1,4 @@
-"""Luna MCP v0.5: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.6: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -10,10 +10,12 @@ import subprocess
 import time
 from pathlib import Path
 from luna_windows import validate_desktop, inspect_windows
+from luna_review import tick as review_tick
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
+VERSION = "0.6.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -66,7 +68,7 @@ def claim(db, repo_id, issue_id):
     return cur.rowcount == 1
 
 def status():
-    return {"online": True, "system": platform.system(), "version": "0.5.0",
+    return {"online": True, "system": platform.system(), "version": VERSION,
             **disk_summary()}
 
 def executable(value):
@@ -188,6 +190,11 @@ def run_loop(gh, cfg, args):
             try:
                 issues = gh.issues()
                 write_health(STATE, "connected")
+                if args.unattended and not args.once:
+                    try:
+                        review_tick(gh, cfg, issues, STATE, VERSION)
+                    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+                        print("Evolucao automatica: falha de consulta", type(exc).__name__, flush=True)
                 for issue in reversed(issues):
                     if stopped(STATE) or update_paused(STATE):
                         break
