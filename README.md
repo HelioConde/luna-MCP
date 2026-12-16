@@ -1,6 +1,6 @@
 # LUNA MCP — v0.2
 
-Assistente pessoal Windows inspirado no JARVIS. Esta versão combina uma ponte privada via GitHub, integração opcional com OpenClaw e um servidor MCP local de status. O controle de interface é fornecido pelo projeto externo Windows MCP, não reimplementado.
+Assistente pessoal Windows inspirado no JARVIS, com **ChatGPT Web como única interface de IA na fase atual**. A Luna é o executor local, sem exigir Claude, Codex, outro modelo local ou uma chave da API da OpenAI para a ponte GitHub. O código de integração opcional com OpenClaw fica reservado para avaliação futura, desabilitado por padrão.
 
 ## Componentes
 
@@ -11,10 +11,11 @@ Assistente pessoal Windows inspirado no JARVIS. Esta versão combina uma ponte p
 | Consulta de projetos Git cadastrados | Implementada; somente contagem de alterações rastreadas |
 | Modo remoto restrito | Implementado; consultas e aplicativos pré-autorizados |
 | Abertura de aplicativo cadastrado | Implementada; confirmação local ou pré-autorização explícita |
-| Envio de tarefa ao OpenClaw | Adaptador implementado; requer instalação e teste |
-| Windows MCP (mouse, teclado, tela) | Script de registro fornecido; requer instalação e teste |
+| OpenClaw | Adaptador experimental preservado, fora do fluxo atual e desabilitado por padrão |
+| Windows MCP (mouse, teclado, tela) | Integração direta com a Luna a desenvolver; script experimental anterior preservado |
 | Servidor MCP de status | Código fornecido; teste de protocolo pendente |
-| Claude Code, Codex, voz, memória | Recursos do OpenClaw a configurar; não validados |
+| Claude e Codex | Fora do escopo desta fase |
+| Voz e memória | Evoluções futuras |
 | MCP direto no ChatGPT Web | Não implementado; depende de acesso a plugins personalizados |
 
 ## 1. Preparar Windows
@@ -77,7 +78,7 @@ Exemplos de corpo de issue com título LUNA:
 
 Pedidos de abertura ou envio ao OpenClaw com mais de 15 minutos são recusados. Use o modo interativo para OpenClaw; o modo remoto não aceita prompts livres para agentes. Não é necessário manter uma janela de confirmação aberta para consultas, mas o computador precisa estar ligado e a ponte em execução.
 
-## 2. Aproveitar OpenClaw
+## 2. OpenClaw — referência futura, não instalar nesta fase
 
 Instale e configure o [OpenClaw oficial](https://github.com/openclaw/openclaw) ou o [Windows Hub oficial](https://github.com/openclaw/openclaw-windows-node). Consulte [a documentação Windows](https://docs.openclaw.ai/platforms/windows). Mantenha o Gateway no loopback e configure o modelo e a autenticação seguindo as instruções oficiais. Custos e limites dependem do provedor utilizado.
 
@@ -85,9 +86,9 @@ Para ligar a ponte Luna ao CLI instalado localmente, localize o node.exe e o ent
 
 O adaptador usa a interface documentada `openclaw agent --agent main --message-file ... --json`, sem shell e com confirmação local. A resposta não é compartilhada automaticamente.
 
-Para Claude Code e Codex, consulte [ACP](https://docs.openclaw.ai/tools/acp-agents-setup) e configure os agentes no próprio OpenClaw. Comece com sandbox e acesso mínimo; a ponte não controla permissões internas do OpenClaw.
+A seção anterior é mantida como documentação experimental para eventual reutilização. Na fase atual, mantenha openclaw.enabled em false e pule esta instalação. Não configure Claude, Codex nem provedores adicionais.
 
-## 3. Aproveitar Windows MCP
+## 3. Windows MCP — referência para a integração direta
 
 Baixe manualmente a distribuição standalone adequada à arquitetura do seu PC em [Windows MCP Releases](https://github.com/sbroenne/mcp-windows/releases). Verifique procedência, versão, licença e integridade antes de extrair. Siga [a instalação oficial](https://windowsmcpserver.dev/installation/).
 
@@ -97,9 +98,9 @@ Com OpenClaw CLI configurado, registre o executável extraído:
 .\integracoes\registrar-windows-mcp.ps1 -ServerExe "C:\Tools\windows-mcp\Sbroenne.WindowsMcp.exe"
 ```
 
-O script usa os comandos MCP documentados do OpenClaw para adicionar o servidor, solicitar aprovação e verificar conexão. Revise as permissões do agente antes de utilizar, pois o Windows MCP pode operar aplicativos e ler a tela. O desktop precisa estar desbloqueado para interações gráficas. Se preferir, registre o mesmo servidor no Claude Desktop seguindo o guia oficial.
+O script usa os comandos MCP documentados do OpenClaw para adicionar o servidor, solicitar aprovação e verificar conexão. Revise as permissões do agente antes de utilizar, pois o Windows MCP pode operar aplicativos e ler a tela. O desktop precisa estar desbloqueado para interações gráficas. Este script experimental depende do OpenClaw e não faz parte da instalação atual. A próxima integração deve ligar as ferramentas selecionadas do Windows MCP diretamente ao executor Luna, sem agentes de IA intermediários.
 
-## 4. Servidor Luna MCP local
+## 4. Servidor Luna MCP local — opcional para desenvolvimento
 
 ```powershell
 py -3 -m venv .venv
@@ -107,6 +108,16 @@ py -3 -m venv .venv
 ```
 
 No cliente MCP, configure transporte stdio, executável Python absoluto da venv e argumento com caminho absoluto de integracoes/luna_status_mcp.py. A ferramenta luna_status não executa comandos nem acessa arquivos. Não publique o servidor na internet.
+
+## Prioridades desta fase
+
+1. Conectar ChatGPT Web à fila privada e validar ida e volta no Windows.
+2. Painel local, histórico, diagnóstico e parada de emergência.
+3. Consultas de arquivos e projetos explicitamente autorizados.
+4. Integração direta com ferramentas selecionadas do Windows MCP para tela e interação gráfica, com permissões e consentimento adequados.
+5. Avaliar MCP remoto autenticado compatível com o ChatGPT Web, sem expor o computador diretamente.
+
+Claude e Codex não fazem parte do plano atual. A integração direta por MCP remoto ainda não foi implementada.
 
 ## Segurança e limites
 
