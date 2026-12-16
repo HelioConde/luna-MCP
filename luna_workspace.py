@@ -334,7 +334,7 @@ def run(req, state, pid, issue):
                 "next_offset": offset+len(chunk) if offset+len(chunk)<len(txt) else None}
     if a == "workspace_mkdir":
         authorize(state, pid, req, issue)
-        path = locate(root, req["path"], missing=True)
+        path = locate(root, req["path"], state, missing=True)
         path.mkdir()
         return {"created": True}
     if path.suffix.casefold() not in TEXT_EXT:
@@ -363,7 +363,7 @@ def run(req, state, pid, issue):
             f.write(data)
         authorize(state, pid, req, issue)
         root = validate_root(d["root"], state)
-        path = locate(root, req["path"], missing=True)
+        path = locate(root, req["path"], state, missing=True)
         if existed:
             raw, _ = text_file(path)
             if digest(raw) != expected:
