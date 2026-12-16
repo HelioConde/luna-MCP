@@ -28,6 +28,7 @@ CLIENT_TTL = 600
 MAX_CLIENTS = 5
 REDIRECT_HOSTS = ("chatgpt.com", "chat.openai.com")
 SESSION = re.compile(r"[0-9a-f]{32}\Z")
+CONNECTOR = re.compile(r"[A-Za-z0-9_-]{1,40}\Z")
 
 
 class RemoteAuthError(ValueError):
@@ -208,7 +209,10 @@ def pending(state, now=None):
     if not p or _decision(state, p["id"]) is not None:
         return None
     name = store["clients"].get(p["client_id"], {}).get("client_name") or "cliente desconhecido"
-    return {"id": p["id"], "client_name": str(name)[:60], "created": p["created"]}
+    # client_name is attacker-chosen; the connector id in the ChatGPT callback is what the user can compare.
+    tail = urlparse(str(p["params"].get("redirect_uri", ""))).path.rstrip("/").rsplit("/", 1)[-1]
+    connector = tail if CONNECTOR.fullmatch(tail) else "desconhecido"
+    return {"id": p["id"], "client_name": str(name)[:60], "connector": connector, "created": p["created"]}
 
 
 def decide(state, request_id, approve, now=None):

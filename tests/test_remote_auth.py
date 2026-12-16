@@ -92,6 +92,16 @@ class RemoteAuthTests(unittest.TestCase):
         _, got = remote.poll_authorization(self.state, rid, now=1191)
         self.assertIsNone(remote.load_code(self.state, "a", got["code"], now=1191 + 61))
 
+    def test_pending_shows_connector_id(self):
+        self.start("a", now=1000)
+        self.assertEqual(remote.pending(self.state, now=1000)["connector"], "X")
+
+    def test_click_on_replaced_request_is_ignored(self):
+        first = self.start("a", now=1000)
+        second = self.start("a", now=1001)
+        remote.decide(self.state, first, True, now=1002)
+        self.assertEqual(remote.poll_authorization(self.state, second, now=1003), ("waiting", None))
+
     def test_denied(self):
         rid = self.start("a", now=1000)
         remote.decide(self.state, rid, False, now=1001)
