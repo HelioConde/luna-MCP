@@ -1,4 +1,4 @@
-"""Luna MCP v0.6: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.7: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -11,11 +11,12 @@ import time
 from pathlib import Path
 from luna_windows import validate_desktop, inspect_windows
 from luna_review import tick as review_tick
+import luna_workspace as workspace
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -199,16 +200,35 @@ def run_loop(gh, cfg, args):
                     if stopped(STATE) or update_paused(STATE):
                         break
                     req = parse_issue(issue, cfg["allowed_author"], cfg.get("allowed_author_id"))
+                    is_workspace = False
+                    if req is None and args.unattended and not args.once:
+                        req = workspace.parse_issue(issue, cfg, gh.repo_id)
+                        is_workspace = req is not None
                     if req is None:
                         continue
                     gh.ensure_private()
                     if stopped(STATE) or update_paused(STATE):
                         break
+                    if is_workspace:
+                        # Do not trust stale list data, edits to an issue, or an account
+                        # that differs from the one explicitly authorized in the panel.
+                        if gh.api("user").get("id") != workspace.OWNER_ID:
+                            continue
+                        current_issue = gh.api("repos/" + cfg["repository"] + "/issues/" + str(int(issue["number"])))
+                        if (current_issue.get("id") != issue["id"]
+                                or workspace.parse_issue(current_issue, cfg, gh.repo_id) != req):
+                            continue
+                        issue = current_issue
                     if not claim(db, gh.repo_id, issue["id"]):
                         continue
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "claimed")
                     try:
-                        if req["action"] == "open_app" and not fresh_mutation(issue):
+                        if is_workspace:
+                            try:
+                                result = json.dumps(workspace.run(req, STATE, os.getpid(), issue), ensure_ascii=True)
+                            except workspace.WorkspaceError as exc:
+                                result = json.dumps({"error": str(exc)}, ensure_ascii=True)
+                        elif req["action"] == "open_app" and not fresh_mutation(issue):
                             result = "Solicitacao expirada (limite de 15 minutos para acoes)."
                         else:
                             result = execute(req, cfg, args.unattended, STATE)
@@ -218,6 +238,12 @@ def run_loop(gh, cfg, args):
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "handled")
                     if stopped(STATE):
                         break
+                    if is_workspace:
+                        # Do not publish file contents after local revocation or expiry.
+                        try:
+                            workspace.authorize(STATE, os.getpid(), req, issue)
+                        except workspace.WorkspaceError:
+                            result = json.dumps({"error": "Sessao revogada, expirada ou nao autorizada; conteudo omitido."})
                     gh.finish(issue["number"], result)
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "reported")
             except PermissionError:
@@ -236,6 +262,11 @@ def run_loop(gh, cfg, args):
     except KeyboardInterrupt:
         print("Luna desconectada.")
     finally:
+        try:
+            if workspace.active(STATE, os.getpid()):
+                workspace.revoke(STATE)
+        except OSError:
+            pass
         write_health(STATE, "stopped")
         db.close()
     return 0
