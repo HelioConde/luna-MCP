@@ -4,7 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 
 from luna_bridge import STATE, load_config
@@ -17,6 +17,7 @@ class Dashboard:
     def __init__(self, root):
         self.root = root
         self.worker = None
+        self.capture = None
         root.title("LUNA MCP | ChatGPT Web")
         root.geometry("880x570")
         root.minsize(680, 460)
@@ -31,7 +32,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.3", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.4", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -44,7 +45,9 @@ class Dashboard:
                   bg="#a52e42", fg="white", activebackground="#c43b50", activeforeground="white",
                   relief="flat", padx=12, pady=10).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Configuracao", command=self.config).pack(side="left", padx=(0, 8))
-        ttk.Button(buttons, text="Log local", command=self.log).pack(side="left")
+        ttk.Button(buttons, text="Log local", command=self.log).pack(side="left", padx=(0, 8))
+        self.capture_button = ttk.Button(buttons, text="Capturar PNG", command=self.capture_screen)
+        self.capture_button.pack(side="left")
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -83,10 +86,53 @@ class Dashboard:
     def stop(self):
         try:
             set_stop(STATE)
+            if self.capture and self.capture.poll() is None:
+                self.capture.terminate()
             if self.worker and self.worker.poll() is None:
                 self.worker.terminate()
         except OSError:
             messagebox.showerror("Luna", "Nao foi possivel gravar a parada. Encerre a ponte no terminal.")
+
+    def capture_screen(self):
+        if self.capture and self.capture.poll() is None:
+            return
+        if stopped(STATE):
+            messagebox.showwarning("Luna", "Parada de emergencia ativa.")
+            return
+        try:
+            cfg = load_config(STATE / "config.json")
+            if not cfg.get("windows_mcp", {}).get("enabled"):
+                messagebox.showinfo("Luna", "Configure Windows MCP primeiro.")
+                return
+            if not messagebox.askyesno("Captura local", "Capturar a tela principal inteira? Feche antes senhas, mensagens e dados privados. O arquivo fica no PC e nao sera enviado ao GitHub."):
+                return
+            output = filedialog.asksaveasfilename(title="Salvar captura local", defaultextension=".png", filetypes=[("PNG", "*.png")])
+            if not output:
+                return
+            if Path(output).exists():
+                messagebox.showwarning("Luna", "Escolha um arquivo novo para evitar sobrescrever.")
+                return
+            with (STATE / "capture.log").open("w", encoding="utf-8") as log:
+                self.capture = subprocess.Popen(
+                    [sys.executable, "-u", str(ROOT / "luna_windows.py"), "--capture-local", output],
+                    cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                    shell=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.root.after(400, self.check_capture)
+        except (OSError, ValueError, RuntimeError):
+            messagebox.showerror("Luna", "Falha ao iniciar captura. Confira a configuracao.")
+
+    def check_capture(self):
+        if self.capture is None:
+            return
+        code = self.capture.poll()
+        if code is None:
+            self.root.after(400, self.check_capture)
+        else:
+            self.capture = None
+            if code == 0:
+                messagebox.showinfo("Luna", "PNG salvo no caminho escolhido. Nenhuma imagem foi enviada.")
+            else:
+                messagebox.showwarning("Luna", "Captura nao confirmada. Consulte capture.log na pasta local.")
 
     def config(self):
         path = STATE / "config.json"
@@ -113,6 +159,7 @@ class Dashboard:
 
     def refresh(self):
         running = self.worker is not None and self.worker.poll() is None
+        self.capture_button.configure(state="disabled" if stopped(STATE) or (self.capture and self.capture.poll() is None) else "normal")
         self.start_button.configure(state="disabled" if running else "normal")
         if stopped(STATE):
             self.status.set("PARADA ATIVA")
@@ -145,8 +192,8 @@ class Dashboard:
         self.root.after(1500, self.refresh)
 
     def close(self):
-        if self.worker and self.worker.poll() is None:
-            if not messagebox.askyesno("Fechar Luna", "Encerrar a ponte iniciada pelo painel e fechar?"):
+        if (self.worker and self.worker.poll() is None) or (self.capture and self.capture.poll() is None):
+            if not messagebox.askyesno("Fechar Luna", "Encerrar a ponte ou captura iniciada pelo painel e fechar?"):
                 return
             self.stop()
         self.root.destroy()
