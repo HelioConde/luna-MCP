@@ -1,4 +1,4 @@
-"""Luna MCP v0.7: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.8: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -16,7 +16,7 @@ from luna_history import open_history, record, stopped, instance_lock, write_hea
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
