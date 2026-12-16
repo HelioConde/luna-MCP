@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import luna_graphics as graphics
+import luna_dashboard
 import luna_wininput as native
 import luna_workspace as workspace
 from luna_history import set_stop, clear_stop, request_update_pause, clear_update_pause
@@ -142,6 +143,25 @@ class GraphicsTests(unittest.TestCase):
                 native.execute("graphics_key", key="ctrl_alt_del")
             with self.assertRaises(native.InputError):
                 native.execute("graphics_type", text="x", guard=lambda: False)
+
+
+    def test_automatic_update_never_restores_graphics_permission(self):
+        from unittest.mock import Mock
+        with patch.object(graphics.native, "supported", return_value=True):
+            graphics.grant(self.state, CFG, self.pid)
+        self.assertTrue(graphics.marker(self.state).exists())
+        dashboard = luna_dashboard.Dashboard.__new__(luna_dashboard.Dashboard)
+        dashboard.resume_worker = False
+        dashboard.update_workspace_root = None
+        dashboard.update_target = "a" * 40
+        dashboard.update_phase = "apply"
+        dashboard.update_text = Mock()
+        dashboard.root = Mock()
+        dashboard.exit_code = 0
+        with patch.object(luna_dashboard, "STATE", self.state):
+            dashboard.finish_update("Atualizada", restart=True)
+        self.assertFalse(graphics.marker(self.state).exists())
+        dashboard.root.destroy.assert_called_once()
 
 
 if __name__ == "__main__":
