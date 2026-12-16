@@ -30,7 +30,7 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
     def test_single_use_ticket_matches_scope(self):
         token = handoff.prepare(self.state, self.scope, now=2000)
         self.assertEqual(handoff.peek_token(self.state, now=2010), token)
-        self.assertEqual(handoff.consume(self.state, token, now=2011), self.scope)
+        self.assertEqual(handoff.consume(self.state, token, now=2011), self.scope.resolve())
         self.assertIsNone(handoff.consume(self.state, token, now=2012))
         self.assertFalse(handoff.marker(self.state).exists())
 
@@ -123,7 +123,7 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
             dashboard.start_after_update(root)
         dashboard.workspace_var.set.assert_called_with(True)
         self.assertIsNotNone(workspace.active(self.state, os.getpid()))
-        self.assertEqual(workspace.active(self.state, os.getpid())["root"], str(self.scope))
+        self.assertEqual(workspace.active(self.state, os.getpid())["root"], str(self.scope.resolve()))
         self.assertIsNone(handoff.consume(self.state, token))
 
 
