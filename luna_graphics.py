@@ -1,8 +1,8 @@
-"""Separate, short-lived locally authorized graphical-input permission.
+"""Separately approved, five-minute graphical access to the entire Windows desktop.
 
-Remote requests are limited to a foreground app chosen in the Luna panel, not a
-screen-wide automation tool. The GitHub queue retains command bodies; never type
-passwords or private text through this transport.
+Local panel approval is mandatory for every session. Graphics permissions are not
+inherited from workspace access and never survive a restart or update. The queue
+persists requests, so do not use this channel for secrets.
 """
 import json
 import os
@@ -22,12 +22,6 @@ DURATION = 300
 PANEL_LEASE = 45
 RENEW_EVERY = 10
 SESSION = re.compile(r"[0-9a-f]{32}\Z")
-ALIAS = re.compile(r"[a-z0-9_-]{1,40}\Z")
-BLOCKED_APPS = frozenset({
-    "cmd.exe", "powershell.exe", "pwsh.exe", "wt.exe", "windowsterminal.exe",
-    "regedit.exe", "msiexec.exe", "taskmgr.exe", "mmc.exe", "wscript.exe",
-    "cscript.exe", "python.exe", "pythonw.exe", "bash.exe", "git-bash.exe"
-})
 
 
 class GraphicsError(ValueError):
@@ -42,28 +36,8 @@ def revoke(state):
     marker(state).unlink(missing_ok=True)
 
 
-def allowed(cfg):
-    """Require a SECOND allowlist, in addition to registered app paths."""
-    if not workspace.supported(cfg):
-        return {}
-    names = cfg.get("graphics_allowed_apps", [])
-    apps = cfg.get("apps", {})
-    if not isinstance(names, list) or not isinstance(apps, dict):
-        return {}
-    result = {}
-    for alias in names:
-        if not isinstance(alias, str) or not ALIAS.fullmatch(alias):
-            continue
-        raw = apps.get(alias)
-        if not isinstance(raw, str):
-            continue
-        path = Path(raw)
-        if not path.is_absolute() or path.suffix.casefold() != ".exe":
-            continue
-        if path.name.casefold() in BLOCKED_APPS:
-            continue
-        result[alias] = str(path)
-    return result
+def supported(cfg):
+    return workspace.supported(cfg)
 
 
 def _save(state, data):
@@ -78,20 +52,14 @@ def _save(state, data):
         Path(temp).unlink(missing_ok=True)
 
 
-def grant(state, cfg, alias, pid, now=None):
-    """Called by the dashboard only, after its explicit local confirmation."""
-    if not native.supported() or stopped(state) or update_paused(state):
-        raise GraphicsError("Controle grafico indisponivel.")
-    apps = allowed(cfg)
-    if alias not in apps:
-        raise GraphicsError("Aplicativo nao cadastrado para controle grafico.")
-    path = Path(apps[alias])
-    if not path.is_file():
-        raise GraphicsError("Executavel do aplicativo nao encontrado.")
+def grant(state, cfg, pid, now=None):
+    """Called only by panel after separate, explicit consent for all-screen control."""
+    if not supported(cfg) or not native.supported() or stopped(state) or update_paused(state):
+        raise GraphicsError("Controle grafico indisponivel ou fila nao autorizada.")
     now = int(time.time() if now is None else now)
     data = {"id": secrets.token_hex(16), "pid": int(pid),
-            "panel_pid": os.getpid(), "alias": alias, "exe": str(path),
-            "issued": now, "heartbeat": now, "deadline": now + DURATION}
+            "panel_pid": os.getpid(), "issued": now,
+            "heartbeat": now, "deadline": now + DURATION}
     _save(state, data)
     return data
 
@@ -106,8 +74,6 @@ def active(state, pid, now=None):
                 or value["pid"] != pid or type(value.get("panel_pid")) is not int
                 or not workspace.panel_alive(value["panel_pid"])
                 or not isinstance(value.get("id"), str) or not SESSION.fullmatch(value["id"])
-                or not isinstance(value.get("alias"), str) or not ALIAS.fullmatch(value["alias"])
-                or not isinstance(value.get("exe"), str)
                 or type(value.get("issued")) is not int
                 or type(value.get("heartbeat")) is not int
                 or type(value.get("deadline")) is not int
@@ -138,7 +104,7 @@ def _text_valid(text):
 
 
 def parse_issue(issue, cfg, repo_id):
-    if not allowed(cfg) or repo_id != workspace.REPO_ID:
+    if not supported(cfg) or repo_id != workspace.REPO_ID:
         return None
     if (issue.get("title") != TITLE or issue.get("state") != "open"
             or "pull_request" in issue
@@ -159,12 +125,16 @@ def parse_issue(issue, cfg, repo_id):
         if (act in ("graphics_move", "graphics_click")
                 and keys == {"v", "action", "session", "x", "y"}
                 and isinstance(req["session"], str) and SESSION.fullmatch(req["session"])
-                and type(req["x"]) is int and 0 <= req["x"] <= 32768
-                and type(req["y"]) is int and 0 <= req["y"] <= 32768):
+                and type(req["x"]) is int and -32768 <= req["x"] <= 32768
+                and type(req["y"]) is int and -32768 <= req["y"] <= 32768):
             return req
         if (act == "graphics_type" and keys == {"v", "action", "session", "text"}
                 and isinstance(req["session"], str) and SESSION.fullmatch(req["session"])
                 and _text_valid(req["text"])):
+            return req
+        if (act == "graphics_key" and keys == {"v", "action", "session", "key"}
+                and isinstance(req["session"], str) and SESSION.fullmatch(req["session"])
+                and isinstance(req["key"], str) and req["key"] in native.KEYS):
             return req
     except (TypeError, ValueError, KeyError):
         pass
@@ -191,14 +161,16 @@ def authorize(state, pid, req, issue=None, now=None):
 def run(req, state, pid, issue=None):
     session = authorize(state, pid, req, issue)
     if req["action"] == "graphics_session":
-        return {"active": True, "app": session["alias"], "session": session["id"],
+        return {"active": True, "scope": "whole_desktop",
+                "desktop_bounds": native.bounds(),
+                "session": session["id"],
                 "expires_in_seconds": max(0, int(session["deadline"] - time.time())),
-                "actions": ["graphics_move", "graphics_click", "graphics_type"]}
+                "actions": ["graphics_move", "graphics_click", "graphics_type", "graphics_key"]}
     def guard():
         try:
             authorize(state, pid, req, issue)
             return True
         except GraphicsError:
             return False
-    return native.execute(session["exe"], req["action"],
-                          x=req.get("x"), y=req.get("y"), text=req.get("text"), guard=guard)
+    return native.execute(req["action"], x=req.get("x"), y=req.get("y"),
+                          text=req.get("text"), key=req.get("key"), guard=guard)
