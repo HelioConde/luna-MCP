@@ -1,4 +1,4 @@
-"""Luna MCP v0.3: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.4: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import time
 from pathlib import Path
+from luna_windows import validate_desktop, inspect_windows
 from luna_history import open_history, record, stopped, instance_lock, write_health
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
@@ -28,6 +29,7 @@ def load_config(path):
     if not isinstance(cfg.get("allowed_author"), str) or not re.fullmatch(r"[A-Za-z0-9-]+", cfg["allowed_author"]):
         raise ValueError("Configure allowed_author.")
     validate_permissions(cfg)
+    validate_desktop(cfg)
     return cfg
 
 def parse_issue(issue, author, author_id=None):
@@ -47,7 +49,7 @@ def parse_issue(issue, author, author_id=None):
     if not isinstance(data, dict) or type(data.get("v")) is not int or data["v"] != 1:
         return None
     action = data.get("action")
-    if action in ("status", "capabilities") and set(data) == {"v", "action"}:
+    if action in ("status", "capabilities", "window_status") and set(data) == {"v", "action"}:
         return data
     if action == "project_status" and set(data) == {"v", "action", "project"}:
         if valid_alias(data["project"]):
@@ -64,7 +66,7 @@ def claim(db, repo_id, issue_id):
     return cur.rowcount == 1
 
 def status():
-    return {"online": True, "system": platform.system(), "version": "0.3.0",
+    return {"online": True, "system": platform.system(), "version": "0.4.0",
             **disk_summary()}
 
 def executable(value):
@@ -91,6 +93,8 @@ def execute(req, cfg, unattended=False, state=None):
         return json.dumps(status(), ensure_ascii=True)
     if action == "capabilities":
         return json.dumps(capabilities(cfg, unattended), ensure_ascii=True)
+    if action == "window_status":
+        return json.dumps(inspect_windows(cfg), ensure_ascii=True)
     if action == "project_status":
         return json.dumps(project_status(req["project"], cfg), ensure_ascii=True)
     if action == "open_app":
