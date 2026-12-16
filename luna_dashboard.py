@@ -13,6 +13,9 @@ from luna_bridge import STATE, load_config
 from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
 
 from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
+from luna_review import (enabled as review_enabled, enable as review_enable,
+                         disable as review_disable, supported as review_supported,
+                         read_state as review_state)
 
 ROOT = Path(__file__).resolve().parent
 BG, PANEL, TEXT, MUTED, ACCENT = "#101822", "#172533", "#e4edf5", "#8ea6bd", "#61d5ee"
@@ -33,8 +36,8 @@ class Dashboard:
         except (OSError, RuntimeError):
             pass
         root.title("LUNA MCP | ChatGPT Web")
-        root.geometry("880x570")
-        root.minsize(680, 460)
+        root.geometry("880x610")
+        root.minsize(680, 500)
         root.configure(bg=BG)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -46,7 +49,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.5", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.6", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -71,6 +74,13 @@ class Dashboard:
         self.check_button.pack(side="left", padx=(0, 10))
         self.update_text = tk.StringVar(value="Atualizador pronto")
         tk.Label(update_row, textvariable=self.update_text, fg=MUTED, bg=BG, wraplength=390, justify="left").pack(side="left", fill="x", expand=True)
+        review_row = tk.Frame(root, bg=BG)
+        review_row.pack(fill="x", padx=22, pady=(0, 10))
+        self.review_var = tk.BooleanVar(value=review_enabled(STATE))
+        self.review_button = ttk.Checkbutton(review_row, text="Melhorias automaticas", variable=self.review_var, command=self.toggle_review)
+        self.review_button.pack(side="left", padx=(0, 12))
+        self.review_text = tk.StringVar(value="Desativadas")
+        tk.Label(review_row, textvariable=self.review_text, fg=MUTED, bg=BG, wraplength=540, justify="left").pack(side="left", fill="x", expand=True)
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -102,6 +112,31 @@ class Dashboard:
         except OSError:
             self.auto_var.set(auto_enabled(STATE))
             messagebox.showerror("Luna", "Nao foi possivel alterar a preferencia local.")
+
+    def toggle_review(self):
+        try:
+            if self.review_var.get():
+                cfg = load_config(STATE / "config.json")
+                if not review_supported(cfg):
+                    self.review_var.set(False)
+                    messagebox.showwarning("Melhorias Luna", "A tarefa do ChatGPT esta vinculada a fila privada HelioConde/luna-control.")
+                    return
+                if not auto_enabled(STATE):
+                    self.review_var.set(False)
+                    messagebox.showwarning("Melhorias Luna", "Habilite primeiro Atualizacao automatica.")
+                    return
+                if not messagebox.askyesno("Autorizar melhorias automaticas",
+                    "Permitir ao ChatGPT receber diagnosticos limitados e preparar, testar e publicar melhorias na propria Luna sem nova confirmacao? "
+                    "O atualizador podera instala-las. Sem acesso a arquivos pessoais ou outros projetos por este modo. "
+                    "Desmarque para suspender novos pedidos; a autorizacao remota vence em ate 5 minutos. Mudancas ja publicadas nao sao desfeitas."):
+                    self.review_var.set(False)
+                    return
+                review_enable(STATE)
+            else:
+                review_disable(STATE)
+        except (OSError, ValueError):
+            self.review_var.set(review_enabled(STATE))
+            messagebox.showerror("Luna", "Nao foi possivel alterar a preferencia de melhorias.")
 
     def periodic_update(self):
         if auto_enabled(STATE) and not stopped(STATE):
@@ -311,6 +346,16 @@ class Dashboard:
         self.start_button.configure(state="disabled" if running or busy else "normal")
         self.auto_button.configure(state="disabled" if busy else "normal")
         self.check_button.configure(state="disabled" if busy else "normal")
+        self.review_button.configure(state="disabled" if busy else "normal")
+        if not review_enabled(STATE):
+            self.review_text.set("Desativadas")
+        elif not auto_enabled(STATE) or stopped(STATE):
+            self.review_text.set("Suspensas (atualizacao desativada ou parada)")
+        elif not running:
+            self.review_text.set("Ativadas; inicie a ponte")
+        else:
+            info = review_state(STATE)
+            self.review_text.set(str(info.get("status", "Aguardando envio"))[:100] + " | ChatGPT: consulta horaria")
         if stopped(STATE):
             self.status.set("PARADA ATIVA")
         elif running:
