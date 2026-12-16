@@ -47,6 +47,15 @@ def _auth_file(state):
     return _file(state, "REMOTE_MCP_AUTH.json")
 
 
+def _clients_file(state):
+    """Public client registrations (no secrets): kept across sessions because ChatGPT reuses its client_id."""
+    return _file(state, "REMOTE_MCP_CLIENTS.json")
+
+
+def _clients(state):
+    return _read(_clients_file(state)) or {}
+
+
 def _decision_file(state):
     return _file(state, "REMOTE_MCP_DECISION.json")
 
@@ -142,7 +151,7 @@ def _store(state, now):
         return None, None
     store = _read(_auth_file(state))
     if not store or store.get("session") != session["id"]:
-        store = {"session": session["id"], "clients": {}, "pending": None, "codes": {}, "access": {}, "refresh": {}}
+        store = {"session": session["id"], "pending": None, "codes": {}, "access": {}, "refresh": {}}
     return session, store
 
 
@@ -166,20 +175,19 @@ def register_client(state, client, now=None):
     uris = client.get("redirect_uris") or []
     if not uris or not all(_redirect_ok(u) for u in uris):
         raise RemoteAuthError("redirect_uri nao permitido.")
-    clients = {k: c for k, c in store["clients"].items() if _client_live(c, now)}
+    clients = {k: c for k, c in _clients(state).items() if _client_live(c, now)}
     loose = sorted((c["registered"], k) for k, c in clients.items() if not c.get("approved"))
     while len(clients) >= MAX_CLIENTS and loose:
         clients.pop(loose.pop(0)[1])
     clients[client["client_id"]] = {**client, "registered": now, "approved": False}
-    store["clients"] = clients
-    _commit(state, store)
+    _save(_clients_file(state), clients)
     log_event(state, "register", str(client.get("client_name") or "")[:60])
 
 
 def get_client(state, client_id, now=None):
     now = _now(now)
     _, store = _store(state, now)
-    c = store and store["clients"].get(client_id)
+    c = store is not None and _clients(state).get(client_id)
     if not c or not _client_live(c, now):
         return None
     return {k: v for k, v in c.items() if k not in ("registered", "approved")}
@@ -188,7 +196,8 @@ def get_client(state, client_id, now=None):
 def start_authorization(state, client_id, params, now=None):
     now = _now(now)
     _, store = _store(state, now)
-    if store is None or client_id not in store["clients"]:
+    clients = _clients(state) if store is not None else {}
+    if client_id not in clients:
         raise RemoteAuthError("Canal remoto inativo.")
     live = _live_pending(store, None, now)
     # Never swap the request the user may be looking at; a denied one frees the slot at once.
@@ -198,7 +207,7 @@ def start_authorization(state, client_id, params, now=None):
     store["pending"] = {"id": rid, "client_id": client_id, "params": params, "created": now}
     _decision_file(state).unlink(missing_ok=True)
     _commit(state, store)
-    log_event(state, "pending", str(store["clients"][client_id].get("client_name") or "")[:60])
+    log_event(state, "pending", str(clients[client_id].get("client_name") or "")[:60])
     return rid
 
 
@@ -215,7 +224,7 @@ def pending(state, now=None):
     p = _live_pending(store, None, now)
     if not p or _decision(state, p["id"]) is not None:
         return None
-    name = store["clients"].get(p["client_id"], {}).get("client_name") or "cliente desconhecido"
+    name = _clients(state).get(p["client_id"], {}).get("client_name") or "cliente desconhecido"
     # client_name is attacker-chosen; the connector id in the ChatGPT callback is what the user can compare.
     match = REDIRECT.fullmatch(str(p["params"].get("redirect_uri", "")))
     connector = match.group(1) if match else "desconhecido"
@@ -246,7 +255,7 @@ def poll_authorization(state, request_id, now=None):
         return "waiting", None
     store["pending"] = None
     _decision_file(state).unlink(missing_ok=True)
-    name = str(store["clients"].get(p["client_id"], {}).get("client_name") or "")[:60]
+    name = str(_clients(state).get(p["client_id"], {}).get("client_name") or "")[:60]
     if not decision:
         _commit(state, store)
         log_event(state, "denied", name)
@@ -287,8 +296,10 @@ def issue_tokens(state, client_id, code=None, refresh=None, scopes=None, now=Non
     # One connected client at a time, and only its newest token pair.
     store["access"] = {}
     store["refresh"] = {}
-    for cid, c in store["clients"].items():
+    clients = _clients(state)
+    for cid, c in clients.items():
         c["approved"] = cid == client_id
+    _save(_clients_file(state), clients)
     expires_in = int(min(ACCESS_TTL, session["deadline"] - now))
     access, refresh_new = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     store["access"][_hash(access)] = {"client_id": client_id, "scopes": scopes,

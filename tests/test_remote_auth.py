@@ -142,14 +142,22 @@ class RemoteAuthTests(unittest.TestCase):
         tok = self.connect("a", now=1000)
         remote.grant(self.state, self.pid, URL, now=1001)
         self.assertIsNone(remote.load_access(self.state, tok["access_token"], now=1002))
-        self.assertIsNone(remote.get_client(self.state, "a", now=1002))
+
+    def test_client_registration_survives_new_session(self):
+        # ChatGPT registers once and reuses its client_id on every reconnect.
+        self.connect("a", now=1000)
+        remote.revoke(self.state)
+        remote.grant(self.state, self.pid, URL, now=5000)
+        self.assertEqual(remote.get_client(self.state, "a", now=5001)["client_id"], "a")
+        rid = remote.start_authorization(self.state, "a", params(), now=5002)
+        self.assertEqual(remote.poll_authorization(self.state, rid, now=5003), ("waiting", None))
 
     def test_revoke_clears_everything(self):
         tok = self.connect("a", now=1000)
         remote.revoke(self.state)
         self.assertIsNone(remote.active(self.state, now=1001))
-        self.assertIsNone(remote.get_client(self.state, "a", now=1001))
         self.assertIsNone(remote.load_access(self.state, tok["access_token"], now=1001))
+        self.assertIsNone(remote.pending(self.state, now=1001))
 
     def test_refresh_rotates(self):
         tok = self.connect("a", now=1000)
