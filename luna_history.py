@@ -1,6 +1,8 @@
 """Local audit history and emergency stop shared by CLI and dashboard."""
 import sqlite3
 import os
+import json
+import tempfile
 from contextlib import contextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,3 +79,34 @@ def instance_lock(state):
                 msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+def write_health(state, stage):
+    """Best-effort heartbeat; no credentials, issue payloads or PC identifiers."""
+    temp = None
+    try:
+        state = Path(state)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=state, delete=False) as f:
+            temp = Path(f.name)
+            json.dump({"pid": os.getpid(), "stage": stage, "updated": utc_now()}, f)
+        temp.replace(state / "health.json")
+    except OSError:
+        pass
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+def read_health(state, pid, max_age=45):
+    try:
+        data = json.loads((Path(state) / "health.json").read_text(encoding="utf-8"))
+        if data["pid"] != pid:
+            return "unknown"
+        updated = datetime.fromisoformat(data["updated"])
+        age = (datetime.now(timezone.utc) - updated).total_seconds()
+        if not 0 <= age <= max_age:
+            return "stale"
+        return data["stage"] if data["stage"] in ("connected", "error", "stopped") else "unknown"
+    except (OSError, ValueError, KeyError, TypeError):
+        return "unknown"
