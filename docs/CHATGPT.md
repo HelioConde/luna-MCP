@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.12
+# ChatGPT Web — protocolo Luna v0.13
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -57,3 +57,16 @@ O painel mostra **PNG OK / FALHOU / EM EXECUCAO / inativo**. Os autotestes de te
 **Limite:** confirma somente o retorno pela fila GitHub, nao entrega de anexo nativo ao ChatGPT, MCP remoto ou envio automatico de arquivos pessoais. Arquivos pessoais e capturas continuam exigindo autorizacao de transferencia especifica. O conteudo sintetico permanece no historico privado das issues mesmo apos fechadas.
 
 A v0.12 tambem mostra no painel quando o acesso ampliado e restaurado e validado depois de uma atualizacao supervisionada. A restauracao real na passagem de v0.11 para v0.12 ainda deve ser observada no Windows; testes automatizados nao substituem essa verificacao.
+
+## Diagnostico da permissao apos atualizacao (v0.13)
+
+Uma consulta ordinaria de `status` na fila privada retorna dois campos independentes:
+
+- `expanded_access_active`: `true` ou `false` neste instante, verificado pelo processo local que respondeu. Nao informa a pasta autorizada nem concede novas permissoes.
+- `last_update_access`: ultimo evento registrado de atualizacao automatica supervisionada, com `result` e `recorded_utc` (UTC). Resultados: `handoff_prepared`, `restored`, `reauthorization_required`, `no_handoff`. O campo nao aparece caso ainda nao exista evento. Trata-se de historico, nao de autorizacao vigente.
+
+`restored` significa que a nova sessao foi confirmada apos o reinicio; `reauthorization_required` significa que a restauracao foi recusada ou falhou; `no_handoff` significa que nenhum acesso anterior foi transportado, e nao comprova falha. A Luna **nunca reativa uma autorizacao perdida a partir do diagnostico**. Se `expanded_access_active` for `false`, o usuario deve marcar e confirmar o acesso ampliado localmente quando desejar usa-lo.
+
+O registro `UPDATE_WORKSPACE_RESULT.json` contem somente estado e instante UTC. Nao grava nem envia raiz de pasta, token, PID ou identificador de sessao. Fechar o painel manualmente ou acionar parada continua revogando a autorizacao, mesmo quando o historico diz `restored`.
+
+Esta funcionalidade nao prova que o Windows MCP, transferencia de arquivos pessoais, interface grafica ou ChatGPT MCP direto estejam ativos. Para conferir a atualizacao real, compare o relatorio de `status` antes e depois de uma proxima atualizacao automatica, sem fechar manualmente o painel.
