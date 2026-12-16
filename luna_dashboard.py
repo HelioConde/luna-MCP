@@ -1,6 +1,7 @@
 """Luna's local Tk dashboard. No web server, no additional AI provider."""
 import os
 import luna_workspace as workspace
+import luna_transfer as transfer
 import argparse
 import json
 import sqlite3
@@ -32,14 +33,15 @@ class Dashboard:
         self.resume_worker = False
         self.exit_code = 0
         workspace.revoke(STATE)
+        transfer.revoke(STATE)
         try:
             with instance_lock(STATE):
                 clear_update_pause(STATE)
         except (OSError, RuntimeError):
             pass
         root.title("LUNA MCP | ChatGPT Web")
-        root.geometry("880x650")
-        root.minsize(680, 535)
+        root.geometry("880x720")
+        root.minsize(760, 590)
         root.configure(bg=BG)
         style = ttk.Style(root)
         style.theme_use("clam")
@@ -51,7 +53,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.8", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.9", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -90,6 +92,16 @@ class Dashboard:
         self.workspace_button.pack(side="left", padx=(0, 12))
         self.workspace_text = tk.StringVar(value="Desativado")
         tk.Label(workspace_row, textvariable=self.workspace_text, fg=ACCENT, bg=BG, wraplength=520, justify="left").pack(side="left", fill="x", expand=True)
+        transfer_row = tk.Frame(root, bg=BG)
+        transfer_row.pack(fill="x", padx=22, pady=(0, 10))
+        self.offer_button = ttk.Button(transfer_row, text="Oferecer arquivo", command=lambda: self.start_transfer("send"))
+        self.offer_button.pack(side="left", padx=(0, 8))
+        self.receive_button = ttk.Button(transfer_row, text="Receber arquivo", command=lambda: self.start_transfer("receive"))
+        self.receive_button.pack(side="left", padx=(0, 8))
+        self.cancel_button = ttk.Button(transfer_row, text="Cancelar transferencia", command=self.cancel_transfer)
+        self.cancel_button.pack(side="left")
+        self.transfer_text = tk.StringVar(value="Nenhum arquivo autorizado")
+        tk.Label(root, textvariable=self.transfer_text, fg=ACCENT, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
@@ -190,6 +202,36 @@ class Dashboard:
             self.workspace_var.set(False)
             messagebox.showerror("Acesso ampliado", str(exc) if isinstance(exc, workspace.WorkspaceError) else "Nao foi possivel ativar.")
 
+    def start_transfer(self, mode):
+        try:
+            if not self.worker or self.worker.poll() is not None or self.update_phase is not None or stopped(STATE):
+                raise transfer.TransferError("Inicie a ponte e aguarde a manutencao.")
+            pid = self.worker.pid
+            if not workspace.supported(load_config(STATE / "config.json")):
+                raise transfer.TransferError("Transferencia exige a fila privada vinculada.")
+            kinds = [("Imagens e documentos", "*.png *.jpg *.jpeg *.webp *.gif *.pdf *.txt *.md *.csv *.json")]
+            path = (filedialog.askopenfilename(title="Escolha UM arquivo para oferecer", filetypes=kinds)
+                    if mode == "send" else filedialog.asksaveasfilename(title="Escolha um arquivo novo para receber", filetypes=kinds, defaultextension=".png"))
+            if not path:
+                return
+            direction = "enviar esta copia ao ChatGPT" if mode == "send" else "receber neste novo arquivo"
+            if not messagebox.askyesno("Autorizar transferencia", 
+                "Permitir " + direction + "?\n\n" + str(path) +
+                "\n\nLimite: 1 MiB. Dados passam pela fila privada GitHub e podem permanecer no historico; nunca envie senhas ou segredos. "
+                "Nao sobrescreve arquivos nem executa conteudo. Cancela a oferta anterior. Fechar ou parar revoga a autorizacao."):
+                return
+            if not self.worker or self.worker.pid != pid or self.worker.poll() is not None or self.update_phase is not None:
+                raise transfer.TransferError("A ponte mudou. Autorize novamente.")
+            transfer.prepare(STATE, mode, path, pid)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Transferencia", str(exc) if isinstance(exc, transfer.TransferError) else "Nao foi possivel autorizar o arquivo.")
+
+    def cancel_transfer(self):
+        try:
+            transfer.revoke(STATE)
+        except OSError:
+            messagebox.showerror("Transferencia", "Nao foi possivel cancelar. Use a parada de emergencia.")
+
     def periodic_update(self):
         if auto_enabled(STATE) and not stopped(STATE):
             self.check_update()
@@ -242,6 +284,7 @@ class Dashboard:
             self.update_phase = "waiting"
             try:
                 workspace.revoke(STATE)
+                transfer.revoke(STATE)
             except OSError:
                 self.finish_update("Nao foi possivel revogar acesso ampliado")
                 return
@@ -310,6 +353,7 @@ class Dashboard:
             STATE.mkdir(parents=True, exist_ok=True)
             with instance_lock(STATE):
                 workspace.revoke(STATE)
+                transfer.revoke(STATE)
                 clear_update_pause(STATE)
                 if stopped(STATE):
                     if not messagebox.askyesno("Liberar parada", "Liberar a parada de emergencia e iniciar a ponte?"):
@@ -327,6 +371,7 @@ class Dashboard:
         try:
             set_stop(STATE)
             workspace.revoke(STATE)
+            transfer.revoke(STATE)
             if self.capture and self.capture.poll() is None:
                 self.capture.terminate()
             if self.worker and self.worker.poll() is None:
@@ -418,6 +463,25 @@ class Dashboard:
             self.workspace_text.set("ATIVO | Ate desativar ou fechar a Luna | " + session["root"])
         else:
             self.workspace_text.set("Desativado | Disco C: ou pasta autorizada")
+        offer = None
+        if running:
+            try:
+                offer = transfer.renew(STATE, self.worker.pid)
+                if offer:
+                    name = Path(offer["path"]).name
+                    if offer["mode"] == "send":
+                        self.transfer_text.set("OFERTA ATIVA | " + name + " | " + str(offer["size"]) + " bytes")
+                    else:
+                        progress = transfer.progress(STATE, offer["id"])
+                        self.transfer_text.set(("RECEBIDO | " if progress["complete"] else "AGUARDANDO | ") + name + " | " + str(progress["received"]) + " bytes")
+            except (OSError, ValueError, KeyError):
+                self.transfer_text.set("Falha de transferencia; cancele e autorize novamente")
+        if not offer:
+            self.transfer_text.set("Nenhum arquivo autorizado | Limite 1 MiB por arquivo")
+        available = running and not busy and not stopped(STATE)
+        self.offer_button.configure(state="normal" if available else "disabled")
+        self.receive_button.configure(state="normal" if available else "disabled")
+        self.cancel_button.configure(state="normal" if offer else "disabled")
         if not review_enabled(STATE):
             self.review_text.set("Desativadas")
         elif not auto_enabled(STATE) or stopped(STATE):
@@ -467,6 +531,7 @@ class Dashboard:
             self.stop()
         try:
             workspace.revoke(STATE)
+            transfer.revoke(STATE)
         except OSError:
             messagebox.showwarning("Luna", "Nao foi possivel remover a sessao local; ela expira automaticamente.")
         self.root.destroy()
