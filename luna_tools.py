@@ -32,12 +32,11 @@ def validate_permissions(cfg):
 
 def capabilities(cfg, unattended=False):
     return {
-        "actions": ["status", "capabilities", "project_status", "open_app", "ask_openclaw"],
+        "actions": ["status", "capabilities", "project_status", "open_app"],
         "apps": sorted(cfg.get("apps", {})),
         "projects": sorted(cfg.get("projects", {})),
         "unattended": unattended,
         "unattended_apps": sorted(cfg.get("unattended_apps", [])) if unattended else [],
-        "openclaw_enabled": bool(cfg.get("openclaw", {}).get("enabled", False)) and not unattended,
     }
 
 def fresh_mutation(issue, now=None, max_age=900):
