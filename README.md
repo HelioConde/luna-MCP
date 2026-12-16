@@ -1,4 +1,4 @@
-# LUNA MCP — v0.9
+# LUNA MCP — v0.10
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -153,6 +153,14 @@ O adaptador usa as ferramentas documentadas window_management e screenshot_contr
 - A oferta é revogável pelo painel, parada, encerramento ou manutenção. Uma nova oferta substitui a anterior. Não depende de acesso ampliado ao disco. Conteúdos transmitidos permanecem no histórico privado do GitHub; não compartilhe segredos. Cancelar não apaga dados já transmitidos nem arquivos concluídos.
 - Consulte [o protocolo de transferência](docs/CHATGPT.md). O conector pode limitar o tamanho do resultado; arquivos devem ser reconstruídos localmente ou por uma ferramenta que suporte os blocos. Não há anexos nativos no chat pela fila GitHub.
 
+### Autoteste de comunicação (v0.10)
+
+Com a ponte aberta e **Acesso ampliado (enquanto ativo)** autorizado, a Luna inicia o autoteste sem cliques extras e repete a cada 30 minutos (ou em 5 minutos se o teste falhar). Depois de desmarcar a caixa ou fechar o painel, nenhum novo teste é iniciado. Uma nova sessão autorizada dispara um teste novo.
+
+A Luna cria um pequeno arquivo `probe.txt` de conteúdo **100% sintético** numa pasta temporária, calcula SHA-256 e envia apenas esse conteúdo gerado para uma issue `LUNA SELFTEST` na **fila privada**. Ela relê a issue, valida cada byte e o hash, publica uma confirmação sintética, relê o comentário e encerra a issue. O arquivo temporário é apagado. Nunca seleciona, lê ou transmite documentos pessoais, imagens, outras pastas ou arquivos do usuário.
+
+O painel distingue os estados **Autoteste OK**, **falhou**, **em execução** ou **inativo**. O resultado local fica em `selftest-state.json` na pasta privada de estado da Luna. Issues fechadas e comentários podem permanecer no histórico do GitHub, contendo somente bytes sintéticos. **A confirmação é apenas da ida e volta pela fila GitHub**: não confirma recebimento nesta conversa do ChatGPT, a operação do antigo protocolo de transferência por blocos nem um MCP direto. Os testes de ponta a ponta no PC continuam pendentes.
+
 ### MCP direto (local, experimental)
 
 Se desejar testar com um cliente MCP stdio autorizado, execute na raiz, depois de preparar o ambiente opcional:
@@ -183,6 +191,8 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Adaptador direto Windows MCP e captura local (testes simulados).
 - [ ] Validar Windows MCP real e a transferência no PC.
 - [x] Protocolo de transferência localmente autorizado de imagens e arquivos pela fila (v0.9; validação real pendente).
+- [x] Autoteste sintético autônomo da ida e volta na fila GitHub (v0.10; validação no Windows real pendente).
+- [ ] Confirmar recebimento nativo pelo ChatGPT sem passar por consulta manual à fila.
 - [x] Consulta adaptativa da fila (5 segundos em sessão ativa; não é comunicação em tempo real).
 - [x] Servidor stdio MCP experimental de leitura e imagens.
 - [ ] Ações gráficas autorizadas.
