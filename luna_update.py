@@ -92,7 +92,9 @@ def check(root):
 def apply(root, state, expected):
     expected = sha(expected)
     # Shares the worker's OS lock: never pull with a live queue worker.
-    with instance_lock(state):
+    with instance_lock(state), instance_lock(Path(state) / "capture"):
+        if not enabled(state):
+            raise UpdateBlocked("Atualizacao automatica desativada.")
         if stopped(state):
             raise UpdateBlocked("Parada de emergencia ativa.")
         found = check(root)
@@ -105,7 +107,7 @@ def apply(root, state, expected):
         if fetched != expected:
             raise UpdateBlocked("Main mudou durante a verificacao.")
         before = local_head(root)
-        if before != found["current"] or stopped(state):
+        if before != found["current"] or stopped(state) or not enabled(state):
             raise UpdateBlocked("Estado local mudou durante a atualizacao.")
         git(root, "merge-base", "--is-ancestor", before, fetched)
         # Exact reviewed commit, fast-forward only. Equivalent to fetch + pull
