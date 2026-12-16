@@ -91,9 +91,8 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
 
     def test_supervisor_passes_ticket_only_after_successful_update(self):
         token = handoff.prepare(self.state, self.scope)
-        with patch.object(luna_launcher, "STATE", self.state), (
-            patch.object(luna_launcher.subprocess, "call", side_effect=[76, 0]) as run
-        ):
+        with patch.object(luna_launcher, "STATE", self.state), patch.object(
+                luna_launcher.subprocess, "call", side_effect=[76, 0]) as run:
             self.assertEqual(luna_launcher.main(), 0)
         first_args = run.call_args_list[0].args[0]
         second_args = run.call_args_list[1].args[0]
@@ -102,9 +101,8 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
 
     def test_launcher_manual_exit_never_grants_ticket(self):
         handoff.prepare(self.state, self.scope)
-        with patch.object(luna_launcher, "STATE", self.state), (
-            patch.object(luna_launcher.subprocess, "call", side_effect=[0]) as run
-        ):
+        with patch.object(luna_launcher, "STATE", self.state), patch.object(
+                luna_launcher.subprocess, "call", side_effect=[0]) as run:
             self.assertEqual(luna_launcher.main(), 0)
         self.assertEqual(run.call_count, 1)
         self.assertNotIn("--resume-bridge", run.call_args_list[0].args[0])
