@@ -5,6 +5,7 @@ import luna_transfer as transfer
 import luna_selftest as selftest
 import luna_media_selftest as media_selftest
 import luna_update_resume as update_resume
+import luna_update_audit as update_audit
 import argparse
 import json
 import sqlite3
@@ -57,7 +58,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.12", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.13", fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
@@ -360,7 +361,14 @@ class Dashboard:
                 update_resume.discard(STATE)
                 if resume and self.update_workspace_root and auto_enabled(STATE) and not stopped(STATE):
                     update_resume.prepare(STATE, self.update_workspace_root)
+                    update_audit.write(STATE, "handoff_prepared")
+                else:
+                    update_audit.write(STATE, "no_handoff")
             except (OSError, ValueError):
+                try:
+                    update_audit.write(STATE, "reauthorization_required")
+                except OSError:
+                    pass
                 self.update_text.set("Atualizada; autorize o acesso ampliado novamente")
             self.exit_code = 76 if resume else 75
             self.root.destroy()
@@ -394,20 +402,31 @@ class Dashboard:
         """Only invoked by the launcher after a successful update exit code."""
         self.start()
         if not scope:
+            last = update_audit.read(STATE)
+            if last and last["result"] == "handoff_prepared":
+                try:
+                    update_audit.write(STATE, "reauthorization_required")
+                except OSError:
+                    pass
+                self.update_text.set("Atualizada; acesso ampliado precisa ser autorizado novamente")
             return
         try:
             if (not self.worker or self.worker.poll() is not None or stopped(STATE)
                     or self.update_phase is not None or not auto_enabled(STATE)):
-                return
+                raise workspace.WorkspaceError("Nao foi possivel iniciar a ponte para restaurar.")
             cfg = load_config(STATE / "config.json")
             if not workspace.supported(cfg):
-                return
+                raise workspace.WorkspaceError("Fila nao autorizada para restauracao.")
             # Creates a fresh leased session with a fresh nonce and new worker PID.
             workspace.create_session(STATE, scope, self.worker.pid)
             restored = workspace.active(STATE, self.worker.pid)
             if not restored or restored.get("root") != str(scope):
                 raise workspace.WorkspaceError("Restauracao do acesso nao confirmada.")
             self.workspace_var.set(True)
+            try:
+                update_audit.write(STATE, "restored")
+            except OSError:
+                pass
             self.update_text.set("Atualizada | acesso ampliado restaurado automaticamente")
         except (OSError, ValueError):
             # A failed verification must never leave an unconfirmed session behind.
@@ -416,6 +435,10 @@ class Dashboard:
             except OSError:
                 pass
             self.workspace_var.set(False)
+            try:
+                update_audit.write(STATE, "reauthorization_required")
+            except OSError:
+                pass
             self.update_text.set("Atualizada; acesso ampliado precisa ser autorizado novamente")
 
     def stop(self):

@@ -1,4 +1,4 @@
-"""Luna MCP v0.12: private GitHub queue -> explicitly permitted local actions."""
+"""Luna MCP v0.13: private GitHub queue -> explicitly permitted local actions."""
 import argparse
 import json
 import os
@@ -15,11 +15,12 @@ import luna_workspace as workspace
 import luna_transfer as transfer
 import luna_selftest as selftest
 import luna_media_selftest as media_selftest
+import luna_update_audit as update_audit
 from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 TITLE = "LUNA"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+\Z")
 STATE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LunaMCP"
@@ -71,9 +72,16 @@ def claim(db, repo_id, issue_id):
         cur = db.execute("INSERT OR IGNORE INTO claims VALUES (?, ?)", (str(repo_id), str(issue_id)))
     return cur.rowcount == 1
 
-def status():
-    return {"online": True, "system": platform.system(), "version": VERSION,
-            **disk_summary()}
+def status(state=None):
+    """Current authorization and last update result are separate facts."""
+    state = STATE if state is None else Path(state)
+    current = workspace.active(state, os.getpid())
+    result = {"online": True, "system": platform.system(), "version": VERSION,
+              **disk_summary(), "expanded_access_active": bool(current)}
+    last = update_audit.read(state)
+    if last is not None:
+        result["last_update_access"] = last
+    return result
 
 def executable(value):
     p = Path(value)
@@ -96,7 +104,7 @@ def execute(req, cfg, unattended=False, state=None):
         return "Parada de emergencia ativa."
     action = req["action"]
     if action == "status":
-        return json.dumps(status(), ensure_ascii=True)
+        return json.dumps(status(state), ensure_ascii=True)
     if action == "capabilities":
         return json.dumps(capabilities(cfg, unattended), ensure_ascii=True)
     if action == "window_status":

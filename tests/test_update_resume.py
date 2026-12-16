@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import luna_update_resume as handoff
+import luna_update_audit as audit
 import luna_workspace as workspace
 import luna_launcher
 import luna_dashboard
@@ -73,6 +74,7 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
             dashboard.finish_update("Atualizada", restart=True)
         self.assertEqual(dashboard.exit_code, 76)
         self.assertTrue(handoff.peek_token(self.state))
+        self.assertEqual(audit.read(self.state)["result"], "handoff_prepared")
         dashboard.root.destroy.assert_called_once()
         self.assertIsNone(dashboard.update_workspace_root)
 
@@ -124,6 +126,7 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
         dashboard.workspace_var.set.assert_called_with(True)
         dashboard.update_text.set.assert_called_with(
             "Atualizada | acesso ampliado restaurado automaticamente")
+        self.assertEqual(audit.read(self.state)["result"], "restored")
         self.assertIsNotNone(workspace.active(self.state, os.getpid()))
         self.assertEqual(workspace.active(self.state, os.getpid())["root"], str(self.scope.resolve()))
         self.assertIsNone(handoff.consume(self.state, token))
@@ -147,6 +150,35 @@ class UpdateWorkspaceResumeTests(unittest.TestCase):
         dashboard.update_text.set.assert_called_with(
             "Atualizada; acesso ampliado precisa ser autorizado novamente")
         self.assertFalse(workspace.marker(self.state).exists())
+        self.assertEqual(audit.read(self.state)["result"], "reauthorization_required")
+
+    def test_missing_handoff_after_update_requires_fresh_approval(self):
+        audit.write(self.state, "handoff_prepared")
+        dashboard = luna_dashboard.Dashboard.__new__(luna_dashboard.Dashboard)
+        dashboard.worker = None
+        dashboard.update_phase = None
+        dashboard.update_text = Mock()
+        dashboard.start = Mock()
+        with patch.object(luna_dashboard, "STATE", self.state):
+            dashboard.start_after_update(None)
+        self.assertEqual(audit.read(self.state)["result"], "reauthorization_required")
+        dashboard.update_text.set.assert_called_with(
+            "Atualizada; acesso ampliado precisa ser autorizado novamente")
+
+    def test_update_without_prior_access_reports_no_handoff(self):
+        dashboard = luna_dashboard.Dashboard.__new__(luna_dashboard.Dashboard)
+        dashboard.update_workspace_root = None
+        dashboard.resume_worker = True
+        dashboard.update_target = "c" * 40
+        dashboard.update_phase = "apply"
+        dashboard.exit_code = 0
+        dashboard.update_text = Mock()
+        dashboard.root = Mock()
+        with patch.object(luna_dashboard, "STATE", self.state), (
+            patch.object(luna_dashboard, "auto_enabled", return_value=True)
+        ), patch.object(luna_dashboard, "stopped", return_value=False):
+            dashboard.finish_update("Atualizada", restart=True)
+        self.assertEqual(audit.read(self.state)["result"], "no_handoff")
 
 
 if __name__ == "__main__":

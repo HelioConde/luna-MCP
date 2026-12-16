@@ -1,4 +1,4 @@
-# LUNA MCP — v0.11
+# LUNA MCP — v0.13
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -202,6 +202,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
 - [ ] Validar atualização e reinício completos em Windows real (incluindo retomada de acesso ampliado v0.11 → v0.12).
 - [x] Handoff de acesso ampliado apenas em atualizações automáticas bem-sucedidas (v0.11; Windows real pendente).
+- [x] Consulta read-only do estado atual do acesso ampliado e do resultado da ultima atualizacao automatica (v0.13; testes de Windows real pendentes).
 - [x] Pedido automático de melhorias com consentimento renovável (v0.6); validação integrada pendente.
 - [ ] Canal autenticado para acesso amplo ao PC, com confirmação e revogação independentes.
 - [ ] Inicialização automática opcional, visível e revogável.
@@ -211,6 +212,12 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 A ponte gera somente um PNG sintetico 8x8, envia pela fila privada e confirma byte a byte e SHA-256 na leitura de retorno. O resultado aparece em uma linha propria do painel, separado do autoteste de arquivo TXT. Isso **nao** transfere arquivos pessoais automaticamente, nao envia capturas de tela e nao comprova recebimento nativo pelo ChatGPT Web. Para arquivos do usuario, continua obrigatoria a selecao e a autorizacao individual. Com o acesso ampliado ativo, os autotestes sao automaticos e interrompidos quando a sessao e revogada.
 
 Quando uma atualizacao supervisionada restaura a autorizacao, o painel verifica uma sessao nova com o mesmo escopo e informa se foi restaurada ou se precisa de nova autorizacao. A validacao real de Windows apos a transicao v0.11 → v0.12 continua pendente.
+
+## Atualizacao v0.13 — diagnostico remoto e seguranca
+
+A consulta `status` na fila privada agora informa `expanded_access_active` em tempo de consulta e `last_update_access` com o resultado da ultima restauracao de acesso apos atualizacao (`handoff_prepared`, `restored`, `reauthorization_required` ou `no_handoff`). O resultado historico **nao** concede acesso nem substitui o sinal atual. Sao persistidos apenas o resultado e o instante UTC, nunca caminhos de arquivos, tokens ou sessoes. Caso a restauracao falhe, a Luna revoga a sessao e indica que nova confirmacao local e necessaria.
+
+A transicao real de v0.12 para v0.13 e a confirmacao apos reiniciar o Windows permanecem pendentes: os testes automatizados nao comprovam o comportamento no computador do usuario. Veja `docs/CHATGPT.md` para interpretar a consulta.
 
 ## Testes
 
