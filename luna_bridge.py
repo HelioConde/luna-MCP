@@ -204,10 +204,6 @@ def run_loop(gh, cfg, args):
                         selftest.tick(gh, cfg, STATE, os.getpid())
                     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
                         print("Autoteste: falha de consulta", type(exc).__name__, flush=True)
-                    try:
-                        media_selftest.tick(gh, cfg, STATE, os.getpid())
-                    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
-                        print("Autoteste PNG: falha de consulta", type(exc).__name__, flush=True)
                 for issue in reversed(issues):
                     if stopped(STATE) or update_paused(STATE):
                         break
@@ -261,6 +257,12 @@ def run_loop(gh, cfg, args):
                             result = json.dumps({"error": "Sessao revogada, expirada ou nao autorizada; conteudo omitido."})
                     gh.finish(issue["number"], result)
                     record(db, gh.repo_id, issue["id"], issue["number"], req["action"], "reported")
+                # Do not delay processing user issues with a non-critical PNG probe.
+                if args.unattended and not args.once and not stopped(STATE) and not update_paused(STATE):
+                    try:
+                        media_selftest.tick(gh, cfg, STATE, os.getpid())
+                    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+                        print("Autoteste PNG: falha de consulta", type(exc).__name__, flush=True)
                 failures = 0
             except PermissionError:
                 raise
