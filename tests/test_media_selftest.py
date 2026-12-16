@@ -9,7 +9,7 @@ from unittest.mock import patch
 import luna_media_selftest as media
 import luna_selftest as selftest
 import luna_workspace as workspace
-from tests.test_selftest import CFG, FakeGitHub
+from test_selftest import CFG, FakeGitHub
 
 
 class MediaSelfTestTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class MediaSelfTestTests(unittest.TestCase):
             chunks.append((kind, data))
             offset += size + 12
         self.assertEqual([c[0] for c in chunks], [b"IHDR", b"IDAT", b"IEND"])
-        self.assertEqual(zlib.decompress(chunks[1][1]).count(b"\x00"), 8 + 8 * 8 * 0)
+        self.assertEqual(len(zlib.decompress(chunks[1][1])), 8 * (1 + 8 * 3))
 
     def test_second_tick_is_rate_limited_until_thirty_minutes(self):
         gh = FakeGitHub()
