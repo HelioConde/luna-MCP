@@ -192,6 +192,7 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [ ] Validar Windows MCP real e a transferência no PC.
 - [x] Protocolo de transferência localmente autorizado de imagens e arquivos pela fila (v0.9; validação real pendente).
 - [x] Autoteste sintético autônomo da ida e volta na fila GitHub (v0.10; validação no Windows real pendente).
+- [x] Diagnóstico de transferência automática de PNG sintético pela fila privada (v0.12; Windows real pendente; não é entrega nativa ao ChatGPT).
 - [ ] Confirmar recebimento nativo pelo ChatGPT sem passar por consulta manual à fila.
 - [x] Consulta adaptativa da fila (5 segundos em sessão ativa; não é comunicação em tempo real).
 - [x] Servidor stdio MCP experimental de leitura e imagens.
@@ -199,11 +200,17 @@ Nenhum código desses projetos foi copiado; o Windows MCP é uma instalação ex
 - [x] Consultas e edição de textos em pasta ou disco C: com exclusões, enquanto a caixa e o painel estiverem ativos (v0.8; teste real pendente).
 - [ ] Avaliar transporte MCP remoto autenticado compatível com a conta.
 - [x] Atualizador automático opt-in da própria Luna, com testes e fast-forward.
-- [ ] Validar atualização e reinício completos em Windows real.
+- [ ] Validar atualização e reinício completos em Windows real (incluindo retomada de acesso ampliado v0.11 → v0.12).
 - [x] Handoff de acesso ampliado apenas em atualizações automáticas bem-sucedidas (v0.11; Windows real pendente).
 - [x] Pedido automático de melhorias com consentimento renovável (v0.6); validação integrada pendente.
 - [ ] Canal autenticado para acesso amplo ao PC, com confirmação e revogação independentes.
 - [ ] Inicialização automática opcional, visível e revogável.
+
+## Atualizacao v0.12 — primeira etapa
+
+A ponte gera somente um PNG sintetico 8x8, envia pela fila privada e confirma byte a byte e SHA-256 na leitura de retorno. O resultado aparece em uma linha propria do painel, separado do autoteste de arquivo TXT. Isso **nao** transfere arquivos pessoais automaticamente, nao envia capturas de tela e nao comprova recebimento nativo pelo ChatGPT Web. Para arquivos do usuario, continua obrigatoria a selecao e a autorizacao individual. Com o acesso ampliado ativo, os autotestes sao automaticos e interrompidos quando a sessao e revogada.
+
+Quando uma atualizacao supervisionada restaura a autorizacao, o painel verifica uma sessao nova com o mesmo escopo e informa se foi restaurada ou se precisa de nova autorizacao. A validacao real de Windows apos a transicao v0.11 → v0.12 continua pendente.
 
 ## Testes
 
