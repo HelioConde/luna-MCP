@@ -1,5 +1,6 @@
 """Luna MCP v0.15: private GitHub queue -> explicitly permitted local actions."""
 import argparse
+import importlib.util
 import json
 import os
 import platform
@@ -18,7 +19,7 @@ import luna_media_selftest as media_selftest
 import luna_update_audit as update_audit
 import luna_graphics as graphics
 import luna_wininput as native_input
-from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused
+from luna_history import open_history, record, stopped, instance_lock, write_health, update_paused, read_latest_health
 from luna_tools import (valid_alias, validate_permissions, capabilities,
                         fresh_mutation, disk_summary, project_status)
 
@@ -166,13 +167,27 @@ class GitHub:
         self.ensure_private()
         self.api(path, "PATCH", {"state": "closed"})
 
+def local_diagnostics(state):
+    """Offline, read-only checks; never read config contents or contact GitHub."""
+    state = Path(state)
+    return {"version": VERSION, "python": platform.python_version(),
+            "github_cli_available": bool(shutil.which("gh.exe" if os.name == "nt" else "gh")),
+            "mcp_sdk_found": importlib.util.find_spec("mcp") is not None,
+            "config_present": (state / "config.json").is_file(),
+            "stopped": stopped(state), "maintenance": update_paused(state),
+            "last_bridge_health": read_latest_health(state)}
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=str(STATE / "config.json"))
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--unattended", action="store_true", help="Somente consultas e apps pre-autorizados; nunca pergunta no terminal.")
     parser.add_argument("--doctor", action="store_true", help="Verifica configuracao e fila sem executar tarefas.")
+    parser.add_argument("--local-doctor", action="store_true", help="Diagnostico local sem rede ou execucao de tarefas.")
     args = parser.parse_args()
+    if args.local_doctor:
+        print(json.dumps(local_diagnostics(STATE), ensure_ascii=True))
+        return 0
     cfg = load_config(args.config)
     gh = GitHub(cfg["repository"])
     gh.ensure_private()
