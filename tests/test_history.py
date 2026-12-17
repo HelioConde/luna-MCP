@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from luna_history import open_history, record, recent, stopped, set_stop, clear_stop, instance_lock, read_health, write_health
+from luna_history import open_history, record, recent, stopped, set_stop, clear_stop, instance_lock, read_health, write_health, read_latest_health
 from luna_bridge import execute
 from luna_tools import capabilities
 
@@ -51,6 +51,16 @@ class HistoryTests(unittest.TestCase):
     def test_history_missing(self):
         with tempfile.TemporaryDirectory() as root:
             self.assertEqual(recent(root), [])
+
+    def test_latest_health_without_file_offer(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(read_latest_health(root), "unknown")
+            write_health(root, "connected")
+            self.assertEqual(read_latest_health(root), "connected")
+            path = Path(root) / "health.json"
+            path.write_text(json.dumps({"pid": 0, "stage": "connected",
+                                        "updated": datetime.now(timezone.utc).isoformat()}), encoding="utf-8")
+            self.assertEqual(read_latest_health(root), "unknown")
 
     def test_health_roundtrip_and_wrong_pid(self):
         with tempfile.TemporaryDirectory() as root:
