@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.15
+# ChatGPT Web — protocolo Luna v0.16
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
