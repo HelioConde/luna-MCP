@@ -36,7 +36,7 @@ Se já configurou uma versão anterior, preserve os campos válidos; o campo ope
 ## Painel local
 
 - Iniciar ponte: inicia o executor restrito, sem prompts presenciais.
-- ONLINE significa consulta recente à fila privada concluída pelo processo deste painel; não comprova que a solicitação do ChatGPT foi executada.
+- ONLINE (GitHub) significa consulta recente à fila privada concluída pelo processo deste painel; não comprova a conexão MCP direta nem que uma solicitação do ChatGPT foi executada. Se a fila estiver desatualizada ou falhar, consulte **Log local**. Se a ponte encerrar, o painel exibe o código de saída do processo (0 indica encerramento normal, não comprova conectividade).
 - Configuração: abre o JSON local. Alterações exigem reiniciar a ponte.
 - Histórico local: mostra horário UTC, issue, ação e etapa (claimed, handled, reported). Reported significa resposta publicada e issue fechada, não que a operação solicitada tenha sido bem-sucedida. O histórico não registra conteúdo dos pedidos ou respostas.
 - Parada de emergência: cria marcador STOP persistente e encerra o processo iniciado pelo painel. Outras instâncias atualizadas conferem esse marcador antes de executar novas operações. Não desfaz operações já iniciadas, não fecha aplicativos externos e não garante cancelamento de uma solicitação de rede em andamento.
