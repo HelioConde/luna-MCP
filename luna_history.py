@@ -99,9 +99,10 @@ def write_health(state, stage):
                 pass
 
 def read_health(state, pid, max_age=45):
+    """Return recent heartbeat status for the specified worker, not proof of liveness."""
     try:
         data = json.loads((Path(state) / "health.json").read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or type(data.get("pid")) is not int or data["pid"] != pid:
+        if not isinstance(data, dict) or type(data.get("pid")) is not int or data["pid"] <= 0 or data["pid"] != pid:
             return "unknown"
         updated = datetime.fromisoformat(data["updated"])
         if updated.tzinfo is None:
@@ -111,6 +112,16 @@ def read_health(state, pid, max_age=45):
             return "stale"
         return data["stage"] if data["stage"] in ("connected", "error", "stopped") else "unknown"
     except (OSError, ValueError, KeyError, TypeError):
+        return "unknown"
+
+def read_latest_health(state, max_age=45):
+    """Read aggregate heartbeat status without exposing PID or requiring a file offer."""
+    try:
+        data = json.loads((Path(state) / "health.json").read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or type(data.get("pid")) is not int:
+            return "unknown"
+        return read_health(state, data["pid"], max_age)
+    except (OSError, ValueError, TypeError):
         return "unknown"
 
 def update_paused(state):

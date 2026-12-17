@@ -1,4 +1,4 @@
-# ChatGPT Web — protocolo Luna v0.14
+# ChatGPT Web — protocolo Luna v0.15
 
 ChatGPT é a única IA. Não instale Claude, Codex ou OpenClaw.
 
@@ -70,6 +70,10 @@ Uma consulta ordinaria de `status` na fila privada retorna dois campos independe
 O registro `UPDATE_WORKSPACE_RESULT.json` contem somente estado e instante UTC. Nao grava nem envia raiz de pasta, token, PID ou identificador de sessao. Fechar o painel manualmente ou acionar parada continua revogando a autorizacao, mesmo quando o historico diz `restored`.
 
 Esta funcionalidade nao prova que o Windows MCP, transferencia de arquivos pessoais, interface grafica ou ChatGPT MCP direto estejam ativos. Para conferir a atualizacao real, compare o relatorio de `status` antes e depois de uma proxima atualizacao automatica, sem fechar manualmente o painel.
+
+## Diagnóstico MCP local (v0.15)
+
+`luna_status` informa o último estado recente da ponte sem exigir uma oferta de arquivo. O resultado não comprova que o processo esteja vivo nem que o transporte remoto esteja funcionando. `file_offer_active` continua independente; nenhuma leitura de arquivo é autorizada pelo diagnóstico.
 
 ## Controle de mouse e teclado em toda a area de trabalho (v0.14)
 

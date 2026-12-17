@@ -17,7 +17,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from pathlib import Path
 
-from luna_bridge import STATE, load_config
+from luna_bridge import STATE, VERSION, load_config
 from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
 
 from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
@@ -61,7 +61,7 @@ class Dashboard:
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v0.14", fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v" + VERSION, fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
         tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
