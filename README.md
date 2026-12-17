@@ -108,7 +108,7 @@ Crie issues na fila privada com título LUNA e corpo JSON sem cercas de código:
 | Janelas cadastradas | `{"v":1,"action":"window_status"}` |
 | Abrir aplicativo | `{"v":1,"action":"open_app","app":"notepad"}` |
 
-A resposta LUNA RESULT aparece nos comentários. Consulte-a em nova solicitação ao ChatGPT. A fila é consultada aproximadamente a cada 20 segundos, mais a latência de rede. Não há retorno automático garantido na mesma conversa.
+A resposta LUNA RESULT aparece nos comentários. Consulte-a em nova solicitação ao ChatGPT. A ponte consulta a fila a cada 10 segundos em repouso e a cada 5 segundos durante uma sessão autorizada, além da latência de rede; falhas aumentam o intervalo. Não há retorno automático garantido na mesma conversa.
 
 Para cadastrar projetos e aplicativos, edite o JSON local. Exemplo de campos adicionais (preserve os outros):
 
