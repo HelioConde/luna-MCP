@@ -676,12 +676,12 @@ class Dashboard:
         elif running:
             health = read_health(STATE, self.worker.pid)
             self.status.set({
-                "connected": "ONLINE | Consulta a fila privada confirmada",
-                "error": "FALHA DE CONEXAO | Consulte o log",
-                "stale": "AGUARDANDO | Ultima consulta desatualizada",
+                "connected": "ONLINE (GitHub) | MCP direto nao verificado",
+                "error": "FALHA NA FILA GITHUB | Consulte Log local",
+                "stale": "AGUARDANDO GITHUB | Ultima consulta desatualizada",
             }.get(health, "INICIANDO | Conexao ainda nao confirmada"))
         elif self.worker is not None:
-            self.status.set("PONTE ENCERRADA | Consulte o log")
+            self.status.set("PONTE ENCERRADA | Codigo de saida: %s | Consulte Log local" % self.worker.poll())
         else:
             self.status.set("PAINEL PRONTO | Nenhuma ponte iniciada por este painel")
         try:
