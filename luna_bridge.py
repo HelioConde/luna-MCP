@@ -197,6 +197,10 @@ def main():
             return 3
         return run_loop(gh, cfg, args)
 
+def retry_delay(failures, fast=False):
+    """Existing polling cadence; keep diagnostics and actual delay consistent."""
+    return min(60, 15 * (2 ** failures)) if failures else (5 if fast else 10)
+
 def run_loop(gh, cfg, args):
     db = open_history(STATE)
     print("Luna online. Ctrl+C encerra a ponte. Modo: " + ("remoto restrito" if args.unattended else "interativo"), flush=True)
@@ -275,20 +279,24 @@ def run_loop(gh, cfg, args):
                         media_selftest.tick(gh, cfg, STATE, os.getpid())
                     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
                         print("Autoteste PNG: falha de consulta", type(exc).__name__, flush=True)
+                if failures:
+                    print("Fila GitHub: conexao restabelecida.", flush=True)
                 failures = 0
             except PermissionError:
                 raise
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 failures = min(failures + 1, 3)
                 write_health(STATE, "error")
-                print("Falha na fila:", type(exc).__name__)
                 if args.once:
+                    print("Falha na fila:", type(exc).__name__, flush=True)
                     return 1
+                print("Falha na fila:", type(exc).__name__,
+                      "| Nova consulta em ate", retry_delay(failures), "s", flush=True)
             if args.once:
                 return 0
             fast = bool(workspace.active(STATE, os.getpid()) or transfer.active(STATE, os.getpid())
                         or graphics.active(STATE, os.getpid()))
-            delay = min(60, 15 * (2 ** failures)) if failures else (5 if fast else 10)
+            delay = retry_delay(failures, fast)
             for _ in range(delay):
                 if stopped(STATE) or update_paused(STATE):
                     break
