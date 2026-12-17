@@ -1,7 +1,11 @@
 import tempfile
+import json
+import os
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
 import unittest
 from unittest.mock import patch
-from luna_history import open_history, record, recent, stopped, set_stop, clear_stop, instance_lock
+from luna_history import open_history, record, recent, stopped, set_stop, clear_stop, instance_lock, read_health, write_health
 from luna_bridge import execute
 from luna_tools import capabilities
 
@@ -47,6 +51,37 @@ class HistoryTests(unittest.TestCase):
     def test_history_missing(self):
         with tempfile.TemporaryDirectory() as root:
             self.assertEqual(recent(root), [])
+
+    def test_health_roundtrip_and_wrong_pid(self):
+        with tempfile.TemporaryDirectory() as root:
+            for stage in ("connected", "error", "stopped"):
+                write_health(root, stage)
+                self.assertEqual(read_health(root, os.getpid()), stage)
+                self.assertEqual(read_health(root, os.getpid() + 1), "unknown")
+
+    def test_health_rejects_malformed_metadata(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "health.json"
+            valid = {"pid": os.getpid(), "stage": "connected",
+                     "updated": datetime.now(timezone.utc).isoformat()}
+            for data in ([], None, {}, dict(valid, pid=float(os.getpid())),
+                         dict(valid, updated="invalid"),
+                         dict(valid, updated="2026-01-01T00:00:00"),
+                         dict(valid, stage="unexpected")):
+                with self.subTest(data=data):
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    self.assertEqual(read_health(root, os.getpid()), "unknown")
+            path.write_text("{", encoding="utf-8")
+            self.assertEqual(read_health(root, os.getpid()), "unknown")
+
+    def test_health_rejects_stale_and_future_heartbeat(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "health.json"
+            for delta in (-120, 120):
+                stamp = datetime.now(timezone.utc) + timedelta(seconds=delta)
+                path.write_text(json.dumps({"pid": os.getpid(), "stage": "connected",
+                                            "updated": stamp.isoformat()}), encoding="utf-8")
+                self.assertEqual(read_health(root, os.getpid()), "stale")
 
     def test_worker_lock(self):
         with tempfile.TemporaryDirectory() as root:
