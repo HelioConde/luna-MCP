@@ -679,6 +679,7 @@ class Dashboard:
                 "connected": "ONLINE (GitHub) | MCP direto nao verificado",
                 "error": "FALHA NA FILA GITHUB | Consulte Log local",
                 "stale": "AGUARDANDO GITHUB | Ultima consulta desatualizada",
+                "stopped": "PONTE FINALIZANDO | Consulte Log local",
             }.get(health, "INICIANDO | Conexao ainda nao confirmada"))
         elif self.worker is not None:
             self.status.set("PONTE ENCERRADA | Codigo de saida: %s | Consulte Log local" % self.worker.poll())

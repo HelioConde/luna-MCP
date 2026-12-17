@@ -101,9 +101,11 @@ def write_health(state, stage):
 def read_health(state, pid, max_age=45):
     try:
         data = json.loads((Path(state) / "health.json").read_text(encoding="utf-8"))
-        if data["pid"] != pid:
+        if not isinstance(data, dict) or type(data.get("pid")) is not int or data["pid"] != pid:
             return "unknown"
         updated = datetime.fromisoformat(data["updated"])
+        if updated.tzinfo is None:
+            return "unknown"
         age = (datetime.now(timezone.utc) - updated).total_seconds()
         if not 0 <= age <= max_age:
             return "stale"
