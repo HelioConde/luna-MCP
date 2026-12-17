@@ -231,6 +231,10 @@ O protocolo usa `LUNA GRAPHICS` na fila privada, com comandos limitados `graphic
 
 O painel distingue a consulta à fila GitHub do MCP direto e apresenta o código de saída da ponte. O diagnóstico local rejeita metadados inválidos ou desatualizados. O servidor MCP local pode consultar o último estado registrado da ponte mesmo sem oferta de arquivo; esse estado não comprova que o processo ainda esteja vivo. A conexão MCP direta pelo ChatGPT Web, as transferências no computador real e o controle gráfico ainda precisam de validação prática. As permissões existentes e a parada de emergência não foram alteradas.
 
+## Diagnóstico de comunicação sem rede
+
+Para separar problemas de instalação local de falhas da fila GitHub, execute `py -3 luna_bridge.py --local-doctor` (ou `.venv\Scripts\python.exe luna_bridge.py --local-doctor` se usar o ambiente virtual). O relatório JSON informa a versão do Python e da Luna, presença do GitHub CLI e do pacote MCP, presença do arquivo de configuração, parada, manutenção e último estado registrado da ponte. Não lê o conteúdo da configuração nem realiza chamadas de rede. A presença do pacote MCP não comprova que o servidor funciona, e o heartbeat não comprova que a ponte continua viva. Use `diagnostico.bat` para verificar também a fila GitHub.
+
 ## Testes
 
 `py -3 -m unittest discover -s tests -v`
