@@ -1,13 +1,21 @@
 import sqlite3
 import unittest
 from unittest.mock import patch
-from luna_bridge import parse_issue, claim, execute, GitHub
+from luna_bridge import parse_issue, claim, execute, GitHub, retry_delay
 
 def issue(body, author="owner", **kw):
     return {"title": "LUNA", "state": "open", "user": {"login": author},
             "body": body, **kw}
 
 class BridgeTests(unittest.TestCase):
+    def test_retry_delay_preserves_existing_polling_cadence(self):
+        self.assertEqual(retry_delay(0), 10)
+        self.assertEqual(retry_delay(0, fast=True), 5)
+        for failures, expected in ((1, 30), (2, 60), (3, 60)):
+            with self.subTest(failures=failures):
+                self.assertEqual(retry_delay(failures), expected)
+                self.assertEqual(retry_delay(failures, fast=True), expected)
+
     def test_status(self):
         self.assertEqual(parse_issue(issue('{"v":1,"action":"status"}'), "Owner")["action"], "status")
     def test_other_author(self):
