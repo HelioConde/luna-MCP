@@ -1,4 +1,4 @@
-# LUNA MCP — v0.14
+# LUNA MCP — v0.15
 
 Executor pessoal para Windows, inspirado no JARVIS. O ChatGPT Web é a única interface de IA desta fase. Claude, Codex, OpenClaw e outras IAs não são necessários nem aceitos no protocolo ativo.
 
@@ -226,6 +226,10 @@ O painel agora tem uma permissao separada **Controle total da tela (5 min)**. A 
 O protocolo usa `LUNA GRAPHICS` na fila privada, com comandos limitados `graphics_session`, `graphics_move`, `graphics_click`, `graphics_type` e `graphics_key`. Coordenadas sao em pixels fisicos do desktop virtual e podem ser negativas em multiplos monitores. A consulta `status` informa apenas `graphics_active`. O texto digitado fica registrado no GitHub privado; nao insira senhas, credenciais ou informacoes sensiveis. A confirmacao do Windows de envio de entrada **nao** comprova que o clique produziu o efeito esperado na interface.
 
 **Pendente:** validacao real no Windows, com usuario aprovando o escopo localmente e conferindo acao e revogacao. O CI valida apenas codigo e simulacoes. Veja `docs/CHATGPT.md` para o protocolo.
+
+## Atualização v0.15 — diagnóstico e estabilidade
+
+O painel distingue a consulta à fila GitHub do MCP direto e apresenta o código de saída da ponte. O diagnóstico local rejeita metadados inválidos ou desatualizados. O servidor MCP local pode consultar o último estado registrado da ponte mesmo sem oferta de arquivo; esse estado não comprova que o processo ainda esteja vivo. A conexão MCP direta pelo ChatGPT Web, as transferências no computador real e o controle gráfico ainda precisam de validação prática. As permissões existentes e a parada de emergência não foram alteradas.
 
 ## Testes
 
