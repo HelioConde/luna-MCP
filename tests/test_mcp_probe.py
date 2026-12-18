@@ -2,7 +2,8 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call
-from integracoes.luna_mcp_probe import (EMPTY_STATUS, EXPECTED, MAX_STATUS_TEXT_CHARS, check_protocol,
+from integracoes.luna_mcp_probe import (DENIAL_MESSAGE, EMPTY_STATUS, EXPECTED,
+                                       MAX_STATUS_TEXT_CHARS, TRANSFER_TOOLS, check_protocol,
                                        validate_denial, validate_status)
 
 class MCPProbeTests(unittest.TestCase):
@@ -71,7 +72,7 @@ class ProtocolGuardTests(unittest.IsolatedAsyncioTestCase):
         if names is None:
             names = sorted(EXPECTED)
         status = SimpleNamespace(isError=False, structuredContent=dict(EMPTY_STATUS))
-        denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text="denied")])
+        denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text=DENIAL_MESSAGE)])
         session = SimpleNamespace(
             initialize=AsyncMock(),
             list_tools=AsyncMock(return_value=SimpleNamespace(
@@ -100,7 +101,7 @@ class ProtocolGuardTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unapproved_success_is_rejected(self):
         for index in range(3):
-            denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text="denied")])
+            denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text=DENIAL_MESSAGE)])
             status = SimpleNamespace(isError=False, structuredContent=dict(EMPTY_STATUS))
             results = [status, denied, denied, denied]
             results[index + 1] = SimpleNamespace(isError=False, content=[])
@@ -109,15 +110,56 @@ class ProtocolGuardTests(unittest.IsolatedAsyncioTestCase):
                 await check_protocol(session)
 
     def test_denial_rejects_non_text_or_structured_payloads(self):
-        denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text="denied")])
-        self.assertTrue(validate_denial(denied))
+        denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text=DENIAL_MESSAGE)])
+        self.assertTrue(validate_denial(denied, "luna_transfer_info"))
         for result in (
             SimpleNamespace(isError=1, content=denied.content),
             SimpleNamespace(isError=True, content=[]),
             SimpleNamespace(isError=True, content=[SimpleNamespace(type="image")]),
             SimpleNamespace(isError=True, structuredContent={"data": "unexpected"}, content=denied.content),
         ):
-            self.assertFalse(validate_denial(result))
+            self.assertFalse(validate_denial(result, "luna_transfer_info"))
+
+    def test_expected_denial_accepts_only_the_matching_tool_wrapper(self):
+        for name in TRANSFER_TOOLS:
+            for text in (DENIAL_MESSAGE, f"Error executing tool {name}: {DENIAL_MESSAGE}"):
+                with self.subTest(name=name, text=text):
+                    result = SimpleNamespace(isError=True, structuredContent={},
+                                             content=[SimpleNamespace(type="text", text=text)])
+                    self.assertTrue(validate_denial(result, name))
+                    self.assertFalse(validate_denial(result, "luna_status"))
+
+    def test_denial_rejects_unrelated_errors_and_ambiguous_blocks(self):
+        name = "luna_transfer_info"
+        for blocks in (
+            [SimpleNamespace(type="text")],
+            [SimpleNamespace(type="text", text=None)],
+            [SimpleNamespace(type="text", text=b"denied")],
+            [SimpleNamespace(type="text", text="")],
+            [SimpleNamespace(type="text", text="Internal error")],
+            [SimpleNamespace(type="text", text="Unknown tool")],
+            [SimpleNamespace(type="text", text="Error executing tool luna_read_file_chunk: " + DENIAL_MESSAGE)],
+            [SimpleNamespace(type="text", text=DENIAL_MESSAGE + " additional data")],
+            [SimpleNamespace(type="text", text=DENIAL_MESSAGE)] * 2,
+            [SimpleNamespace(type="text", text=DENIAL_MESSAGE), SimpleNamespace(type="image")],
+        ):
+            with self.subTest(blocks=blocks):
+                self.assertFalse(validate_denial(SimpleNamespace(
+                    isError=True, content=blocks), name))
+
+    async def test_unrelated_error_is_not_an_offer_refusal(self):
+        status = SimpleNamespace(isError=False, structuredContent=dict(EMPTY_STATUS))
+        denied = SimpleNamespace(isError=True, content=[
+            SimpleNamespace(type="text", text=DENIAL_MESSAGE)])
+        unrelated = SimpleNamespace(isError=True, content=[
+            SimpleNamespace(type="text", text="Internal error")])
+        for index in range(3):
+            results = [status, denied, denied, denied]
+            results[index + 1] = unrelated
+            session = self.make_session(results)
+            with self.subTest(index=index), self.assertRaisesRegex(RuntimeError, "without authorized offer"):
+                await check_protocol(session)
+            self.assertEqual(session.call_tool.await_count, index + 2)
 
     def test_status_requires_explicit_boolean_and_valid_content(self):
         for value in (None, 0, ""):
