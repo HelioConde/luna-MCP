@@ -74,8 +74,14 @@ class Dashboard:
         tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v" + VERSION, fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
-        tk.Label(root, textvariable=self.status, fg=ACCENT, bg=BG, font=("Segoe UI", 13, "bold")).pack(anchor="w", padx=22)
-        tk.Label(root, textvariable=self.summary, fg=TEXT, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(4, 10))
+        connection_card = tk.Frame(root, bg=PANEL, highlightthickness=1,
+                                   highlightbackground="#304354", highlightcolor="#304354")
+        connection_card.pack(fill="x", padx=22, pady=(0, 10))
+        tk.Label(connection_card, textvariable=self.status, fg=ACCENT, bg=PANEL,
+                 font=("Segoe UI", 13, "bold"), wraplength=660, justify="left").pack(
+            anchor="w", padx=14, pady=(8, 2))
+        tk.Label(connection_card, textvariable=self.summary, fg=TEXT, bg=PANEL,
+                 wraplength=660, justify="left").pack(anchor="w", padx=14, pady=(0, 8))
         buttons = tk.Frame(root, bg=BG)
         buttons.pack(fill="x", padx=22, pady=(0, 12))
         self.start_button = ttk.Button(buttons, text="Iniciar ponte", command=self.start)
