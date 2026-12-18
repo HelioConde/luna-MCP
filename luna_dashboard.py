@@ -61,8 +61,13 @@ class Dashboard:
                   foreground=[("selected", "#ffffff")])
         style.configure("Treeview.Heading", background="#23384b", foreground=TEXT,
                         font=("Segoe UI", 10, "bold"), padding=(8, 6))
-        style.configure("TButton", padding=9)
-        style.map("TButton", background=[("active", "#2b4355")])
+        style.configure("TButton", padding=9, background="#21364b", foreground=TEXT,
+                        bordercolor="#45617a", lightcolor="#21364b", darkcolor="#21364b",
+                        focuscolor=ACCENT)
+        style.map("TButton",
+                  background=[("disabled", PANEL), ("pressed", "#19465d"), ("active", "#2d4962")],
+                  foreground=[("disabled", MUTED), ("!disabled", TEXT)],
+                  bordercolor=[("disabled", "#304354"), ("focus", ACCENT), ("active", "#6487a3")])
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
         tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
