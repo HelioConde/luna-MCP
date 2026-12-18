@@ -1,6 +1,6 @@
 # Interação por voz — proposta para a LUNA
 
-Estado: especificação de produto com componentes isolados de interpretação textual, modelagem de estados e preparação de texto de saída, ainda sem integração de áudio nem validação no Windows. Este documento não concede acesso ao microfone, ao computador, a serviços externos ou a dados biométricos. A implementação de cada capacidade de execução ou captura exige autorização humana específica.
+Estado: especificação de produto com componentes isolados de interpretação textual, modelagem de estados, preparação de texto de saída e contagem simulada de fragmentos, ainda sem integração de áudio nem validação no Windows. Este documento não concede acesso ao microfone, ao computador, a serviços externos ou a dados biométricos. A implementação de cada capacidade de execução ou captura exige autorização humana específica.
 
 ## Experiência pretendida
 
@@ -64,3 +64,9 @@ A máquina não mantém transcrições, não é fonte de consentimento e não co
 O módulo isolado `integracoes/luna_voice_output.py` prepara fragmentos de texto com idioma fixo `pt-BR`: até 4.096 caracteres de entrada e 240 por fragmento. A divisão prefere finais de frase e, quando necessário, espaços entre palavras; conserva o conteúdo e normaliza apenas espaços. Entradas vazias, excessivas, com palavras longas demais, caracteres de controle não suportados ou sinais de marcação `<` e `>` são recusadas sem truncar a resposta. Nesses casos, o futuro adaptador deverá manter a resposta visual, sem inventar fala.
 
 Os testes usam texto fictício, inclusive acentos e pontuação. Não há síntese, reprodução, acesso ao microfone, armazenamento, envio de texto ou biblioteca de áudio. Os fragmentos não aparecem na representação padrão do plano, mas isso não substitui a obrigação do adaptador de nunca registrá-los em logs. A futura integração deve usar um motor local em modo de texto simples (sem SSML ou execução de comandos), verificar disponibilidade real de voz em português e só reproduzir após autorização específica. Antes de cada fragmento, deve validar a sessão vigente e permitir interrupção do áudio, descartando fragmentos antigos após cancelamento ou revogação. Nenhuma dessas operações reais é implementada por este módulo.
+
+## Quarto incremento: progresso simulado da resposta falada
+
+`integracoes/luna_voice_progress.py` mantém apenas três números: geração da sessão, total de fragmentos e quantidade concluída. O contador só é criado para uma fase de resposta já iniciada e deve receber confirmações individuais, na ordem e com a geração de origem. Duplicatas, saltos, confirmações atrasadas ou inválidas não aumentam o progresso. Depois de cancelar, desativar, falhar ou sair da fase de resposta, o contador anterior não representa a conversa atual.
+
+Os testes usam os módulos de interpretação, sessão e preparação de texto em conjunto com eventos sintéticos de reprodução. O contador não guarda texto, não inicia ou encerra áudio, não concede autorização nem altera a sessão. Mesmo com todos os fragmentos confirmados, o término real exige um evento independente do futuro adaptador. Esse adaptador deverá manter uma única sessão contínua e um contador por geração, cancelar a reprodução de fato e nunca reaproveitar confirmações após recriar a sessão. A interface futura só deve mostrar progresso de eventos reais; não há integração visual ou de áudio neste incremento.
