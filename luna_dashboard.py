@@ -70,7 +70,13 @@ class Dashboard:
                   bordercolor=[("disabled", "#304354"), ("focus", ACCENT), ("active", "#6487a3")])
         header = tk.Frame(root, bg=BG)
         header.pack(fill="x", padx=22, pady=(20, 10))
-        tk.Label(header, text="L U N A  /  MCP", font=("Segoe UI", 24, "bold"), fg=ACCENT, bg=BG).pack(anchor="w")
+        brand_row = tk.Frame(header, bg=BG)
+        brand_row.pack(anchor="w")
+        tk.Label(brand_row, text="LUNA", font=("Segoe UI", 26, "bold"),
+                 fg=TEXT, bg=BG).pack(side="left")
+        tk.Label(brand_row, text="MCP", font=("Segoe UI", 11, "bold"),
+                 fg=ACCENT, bg="#173849", padx=10, pady=4).pack(
+            side="left", padx=(12, 0))
         tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v" + VERSION, fg=MUTED, bg=BG).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
