@@ -20,6 +20,7 @@ from pathlib import Path
 from luna_bridge import STATE, VERSION, load_config
 from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
 from luna_history_summary import stage_label, summarize_recent
+from luna_dashboard_visual import draw_connection_core, CORE_BACKGROUND
 
 from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
 from luna_review import (enabled as review_enabled, enable as review_enable,
@@ -55,40 +56,54 @@ class Dashboard:
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure(".", background=PANEL, foreground=TEXT, font=("Segoe UI", 10))
-        style.configure("Treeview", background=PANEL, fieldbackground=PANEL,
-                        foreground=TEXT, rowheight=30, bordercolor="#304354",
-                        lightcolor="#304354", darkcolor="#304354")
+        style.configure("Treeview", background="#12202e", fieldbackground="#12202e",
+                        foreground=TEXT, rowheight=31, bordercolor="#264157",
+                        lightcolor="#264157", darkcolor="#264157")
         style.map("Treeview", background=[("selected", "#20546b")],
                   foreground=[("selected", "#ffffff")])
-        style.configure("Treeview.Heading", background="#23384b", foreground=TEXT,
-                        font=("Segoe UI", 10, "bold"), padding=(8, 6))
-        style.configure("TButton", padding=9, background="#21364b", foreground=TEXT,
-                        bordercolor="#45617a", lightcolor="#21364b", darkcolor="#21364b",
+        style.configure("Treeview.Heading", background="#1a3447", foreground=ACCENT,
+                        font=("Segoe UI", 10, "bold"), padding=(10, 8),
+                        bordercolor="#264157", lightcolor="#264157", darkcolor="#264157")
+        style.configure("TButton", padding=(12, 9), background="#1a3043", foreground=TEXT,
+                        bordercolor="#36556e", lightcolor="#1a3043", darkcolor="#1a3043",
                         focuscolor=ACCENT)
         style.map("TButton",
                   background=[("disabled", PANEL), ("pressed", "#19465d"), ("active", "#2d4962")],
                   foreground=[("disabled", MUTED), ("!disabled", TEXT)],
                   bordercolor=[("disabled", "#304354"), ("focus", ACCENT), ("active", "#6487a3")])
-        header = tk.Frame(root, bg=BG)
-        header.pack(fill="x", padx=22, pady=(20, 10))
-        brand_row = tk.Frame(header, bg=BG)
+        # The visual core mirrors the existing bridge status, not microphone
+        # activity or ChatGPT connectivity. No additional polling or timers.
+        style.configure("Card.TCheckbutton", background=PANEL, foreground=TEXT,
+                        font=("Segoe UI", 10))
+        style.map("Card.TCheckbutton", background=[("active", "#23384b"), ("!active", PANEL)],
+                  foreground=[("disabled", MUTED), ("!disabled", TEXT)])
+        header = tk.Frame(root, bg=CORE_BACKGROUND, highlightthickness=1,
+                          highlightbackground="#315064")
+        header.pack(fill="x", padx=22, pady=(14, 12))
+        self.core_canvas = tk.Canvas(header, width=112, height=112, bg=CORE_BACKGROUND,
+                                     highlightthickness=0, takefocus=0)
+        self.core_canvas.pack(side="left", padx=(12, 8), pady=8)
+        connection_card = tk.Frame(header, bg=CORE_BACKGROUND)
+        connection_card.pack(side="left", fill="both", expand=True, padx=(4, 14), pady=10)
+        brand_row = tk.Frame(connection_card, bg=CORE_BACKGROUND)
         brand_row.pack(anchor="w")
-        tk.Label(brand_row, text="LUNA", font=("Segoe UI", 26, "bold"),
-                 fg=TEXT, bg=BG).pack(side="left")
-        tk.Label(brand_row, text="MCP", font=("Segoe UI", 11, "bold"),
-                 fg=ACCENT, bg="#173849", padx=10, pady=4).pack(
-            side="left", padx=(12, 0))
-        tk.Label(header, text="Executor Windows  |  ChatGPT Web  |  v" + VERSION, fg=MUTED, bg=BG).pack(anchor="w")
+        tk.Label(brand_row, text="LUNA", font=("Segoe UI", 24, "bold"),
+                 fg=TEXT, bg=CORE_BACKGROUND).pack(side="left")
+        tk.Label(brand_row, text="MCP", font=("Segoe UI", 10, "bold"),
+                 fg=ACCENT, bg="#173849", padx=9, pady=3).pack(side="left", padx=(10, 0))
+        tk.Label(connection_card, text="Assistente Windows  |  ChatGPT Web  |  v" + VERSION,
+                 fg=MUTED, bg=CORE_BACKGROUND).pack(anchor="w")
         self.status = tk.StringVar()
         self.summary = tk.StringVar()
-        connection_card = tk.Frame(root, bg=PANEL, highlightthickness=1,
-                                   highlightbackground="#304354", highlightcolor="#304354")
-        connection_card.pack(fill="x", padx=22, pady=(0, 10))
-        tk.Label(connection_card, textvariable=self.status, fg=ACCENT, bg=PANEL,
-                 font=("Segoe UI", 13, "bold"), wraplength=660, justify="left").pack(
-            anchor="w", padx=14, pady=(8, 2))
-        tk.Label(connection_card, textvariable=self.summary, fg=TEXT, bg=PANEL,
-                 wraplength=660, justify="left").pack(anchor="w", padx=14, pady=(0, 8))
+        self.connection_label = tk.Label(connection_card, textvariable=self.status,
+                                         font=("Segoe UI", 12, "bold"), fg=MUTED,
+                                         bg=CORE_BACKGROUND, wraplength=520, justify="left")
+        self.connection_label.pack(anchor="w", pady=(8, 3))
+        tk.Label(connection_card, textvariable=self.summary, fg=TEXT, bg=CORE_BACKGROUND,
+                 wraplength=520, justify="left").pack(anchor="w")
+        self._core_phase = 0
+        self.status.trace_add("write", self.refresh_connection_core)
+        self.refresh_connection_core()
         buttons = tk.Frame(root, bg=BG)
         buttons.pack(fill="x", padx=22, pady=(0, 12))
         self.start_button = ttk.Button(buttons, text="Iniciar ponte", command=self.start)
@@ -100,39 +115,43 @@ class Dashboard:
         ttk.Button(buttons, text="Log local", command=self.log).pack(side="left", padx=(0, 8))
         self.capture_button = ttk.Button(buttons, text="Capturar PNG", command=self.capture_screen)
         self.capture_button.pack(side="left")
-        update_row = tk.Frame(root, bg=BG)
-        update_row.pack(fill="x", padx=22, pady=(0, 10))
+        update_row = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground="#263f51")
+        update_row.pack(fill="x", padx=22, pady=(0, 5))
         self.auto_var = tk.BooleanVar(value=auto_enabled(STATE))
-        self.auto_button = ttk.Checkbutton(update_row, text="Atualizacao automatica", variable=self.auto_var, command=self.toggle_auto)
-        self.auto_button.pack(side="left", padx=(0, 8))
+        self.auto_button = ttk.Checkbutton(update_row, text="Atualizacao automatica", variable=self.auto_var,
+                                           command=self.toggle_auto, style="Card.TCheckbutton")
+        self.auto_button.pack(side="left", padx=(10, 8), pady=4)
         self.check_button = ttk.Button(update_row, text="Verificar agora", command=self.check_update)
-        self.check_button.pack(side="left", padx=(0, 10))
+        self.check_button.pack(side="left", padx=(0, 10), pady=4)
         self.update_text = tk.StringVar(value="Atualizador pronto")
-        tk.Label(update_row, textvariable=self.update_text, fg=MUTED, bg=BG, wraplength=390, justify="left").pack(side="left", fill="x", expand=True)
-        review_row = tk.Frame(root, bg=BG)
-        review_row.pack(fill="x", padx=22, pady=(0, 10))
+        tk.Label(update_row, textvariable=self.update_text, fg=MUTED, bg=PANEL,
+                 wraplength=350, justify="left", anchor="w").pack(side="left", fill="x", expand=True, padx=(0, 10))
+        review_row = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground="#263f51")
+        review_row.pack(fill="x", padx=22, pady=(0, 5))
         self.review_var = tk.BooleanVar(value=review_enabled(STATE))
-        self.review_button = ttk.Checkbutton(review_row, text="Melhorias automaticas", variable=self.review_var, command=self.toggle_review)
-        self.review_button.pack(side="left", padx=(0, 12))
+        self.review_button = ttk.Checkbutton(review_row, text="Melhorias automaticas", variable=self.review_var, command=self.toggle_review, style="Card.TCheckbutton")
+        self.review_button.pack(side="left", padx=(10, 12), pady=5)
         self.review_text = tk.StringVar(value="Desativadas")
-        tk.Label(review_row, textvariable=self.review_text, fg=MUTED, bg=BG, wraplength=540, justify="left").pack(side="left", fill="x", expand=True)
-        workspace_row = tk.Frame(root, bg=BG)
-        workspace_row.pack(fill="x", padx=22, pady=(0, 10))
+        tk.Label(review_row, textvariable=self.review_text, fg=MUTED, bg=PANEL, wraplength=500,
+                 justify="left", anchor="w").pack(side="left", fill="x", expand=True, padx=(0, 10))
+        workspace_row = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground="#263f51")
+        workspace_row.pack(fill="x", padx=22, pady=(0, 5))
         self.workspace_var = tk.BooleanVar(value=False)
-        self.workspace_button = ttk.Checkbutton(workspace_row, text="Acesso ampliado (enquanto ativo)", variable=self.workspace_var, command=self.toggle_workspace)
-        self.workspace_button.pack(side="left", padx=(0, 12))
+        self.workspace_button = ttk.Checkbutton(workspace_row, text="Acesso ampliado (enquanto ativo)", variable=self.workspace_var, command=self.toggle_workspace, style="Card.TCheckbutton")
+        self.workspace_button.pack(side="left", padx=(10, 12), pady=5)
         self.workspace_text = tk.StringVar(value="Desativado")
-        tk.Label(workspace_row, textvariable=self.workspace_text, fg=ACCENT, bg=BG, wraplength=520, justify="left").pack(side="left", fill="x", expand=True)
-        graphics_row = tk.Frame(root, bg=BG)
-        graphics_row.pack(fill="x", padx=22, pady=(0, 10))
+        tk.Label(workspace_row, textvariable=self.workspace_text, fg=ACCENT, bg=PANEL, wraplength=460,
+                 justify="left", anchor="w").pack(side="left", fill="x", expand=True, padx=(0, 10))
+        graphics_row = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground="#263f51")
+        graphics_row.pack(fill="x", padx=22, pady=(0, 5))
         self.graphics_var = tk.BooleanVar(value=False)
         self.graphics_button = ttk.Checkbutton(
             graphics_row, text="Controle total da tela (5 min)",
-            variable=self.graphics_var, command=self.toggle_graphics)
-        self.graphics_button.pack(side="left", padx=(0, 12))
+            variable=self.graphics_var, command=self.toggle_graphics, style="Card.TCheckbutton")
+        self.graphics_button.pack(side="left", padx=(10, 12), pady=5)
         self.graphics_text = tk.StringVar(value="Desativado | Requer autorizacao local especifica")
-        tk.Label(graphics_row, textvariable=self.graphics_text, fg=ACCENT, bg=BG,
-                 wraplength=485, justify="left").pack(side="left", fill="x", expand=True)
+        tk.Label(graphics_row, textvariable=self.graphics_text, fg=ACCENT, bg=PANEL,
+                 wraplength=450, justify="left", anchor="w").pack(side="left", fill="x", expand=True, padx=(0, 10))
         transfer_row = tk.Frame(root, bg=BG)
         transfer_row.pack(fill="x", padx=22, pady=(0, 10))
         self.offer_button = ttk.Button(transfer_row, text="Oferecer arquivo", command=lambda: self.start_transfer("send"))
@@ -165,6 +184,12 @@ class Dashboard:
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
         root.after(1200, self.periodic_update)
+
+    def refresh_connection_core(self, *_):
+        """Redraw only on existing status updates; no simulated AI activity."""
+        color, self._core_phase = draw_connection_core(
+            self.core_canvas, self.status.get(), self._core_phase)
+        self.connection_label.configure(fg=color)
 
     def toggle_auto(self):
         try:
