@@ -31,7 +31,7 @@ class VoiceSessionTests(unittest.TestCase):
         session = VoiceSession()
         self.assertEqual(session.phase, VoicePhase.DISABLED)
         for event in (*InputKind, *SessionEvent):
-            if event is not SessionEvent.ENABLE:
+            if event not in (SessionEvent.ENABLE, SessionEvent.DISABLE):
                 self.assertIs(step(session, event), session)
         self.assertIs(say(session, "Luna, estado?"), session)
         self.assertIs(advance(session, SessionEvent.ENABLE), session)
@@ -95,6 +95,20 @@ class VoiceSessionTests(unittest.TestCase):
                                   generation=session.generation), disabled)
             self.assertIs(advance(disabled, SessionEvent.RESPONSE_FINISHED,
                                   generation=session.generation), disabled)
+
+    def test_disable_already_disabled_invalidates_pending_enable(self):
+        initial = VoiceSession()
+        disabled = advance(initial, SessionEvent.DISABLE)
+        self.assertEqual(disabled.phase, VoicePhase.DISABLED)
+        self.assertEqual(disabled.generation, initial.generation + 1)
+        self.assertIs(advance(disabled, SessionEvent.ENABLE,
+                              generation=initial.generation), disabled)
+        disabled_again = advance(disabled, SessionEvent.DISABLE)
+        self.assertEqual(disabled_again.generation, disabled.generation + 1)
+        self.assertIs(advance(disabled_again, SessionEvent.ENABLE,
+                              generation=disabled.generation), disabled_again)
+        self.assertEqual(step(disabled_again, SessionEvent.ENABLE).phase,
+                         VoicePhase.WAITING)
 
     def test_failure_returns_to_disabled(self):
         for session in (self.waiting(), self.listening(), self.processing(), self.responding()):

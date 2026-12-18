@@ -40,7 +40,8 @@ def advance(session, event, *, generation=None):
     permission check or automatic start. Generations change at every phase
     transition. An adapter must bind asynchronous results to the generation
     of their source phase and use the new generation after a transition.
-    DISABLE is deliberately unconditional; revocation wins over stale work.
+    DISABLE is deliberately unconditional and invalidates old events even
+    if already disabled; revocation wins over stale work.
 
     SILENCE is a synthetic event from a listening timeout, not a timer.
     RESPONSE_STARTED means output actually began, not merely text received.
@@ -57,7 +58,7 @@ def advance(session, event, *, generation=None):
         return VoiceSession(phase, session.generation + 1)
 
     if event is SessionEvent.DISABLE:
-        return move(VoicePhase.DISABLED)
+        return VoiceSession(VoicePhase.DISABLED, session.generation + 1)
     if type(generation) is not int or generation != session.generation:
         return session
 
