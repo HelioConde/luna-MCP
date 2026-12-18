@@ -10,20 +10,47 @@ EXPECTED = {"luna_status", "luna_transfer_info", "luna_read_file_chunk",
 EMPTY_STATUS = {"stopped": False, "maintenance": False,
                 "bridge": "unknown", "file_offer_active": False}
 
+MAX_STATUS_TEXT_CHARS = 4096
+
+
+def _unique_object(pairs):
+    """Reject ambiguous JSON, including repeated keys with equal values."""
+    data = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError("duplicate status key")
+        data[key] = value
+    return data
+
+
+def _valid_status_data(data):
+    return isinstance(data, dict) and data == EMPTY_STATUS and all(
+        type(data[key]) is type(value) for key, value in EMPTY_STATUS.items())
+
+
 def validate_status(result):
+    """Accept only the expected isolated status in each supplied representation."""
     if getattr(result, "isError", None) is not False:
         return False
     data = getattr(result, "structuredContent", None)
-    if data is None:
-        blocks = getattr(result, "content", [])
-        if not isinstance(blocks, (list, tuple)) or len(blocks) != 1 or getattr(blocks[0], "type", None) != "text":
-            return False
-        try:
-            data = json.loads(blocks[0].text)
-        except (ValueError, TypeError, AttributeError):
-            return False
-    return isinstance(data, dict) and data == EMPTY_STATUS and all(
-        type(data[key]) is type(value) for key, value in EMPTY_STATUS.items())
+    if data is not None and not _valid_status_data(data):
+        return False
+
+    blocks = getattr(result, "content", [])
+    if not isinstance(blocks, (list, tuple)):
+        return False
+    if not blocks:
+        return data is not None
+    if len(blocks) != 1 or getattr(blocks[0], "type", None) != "text":
+        return False
+    text = getattr(blocks[0], "text", None)
+    if type(text) is not str or not 0 < len(text) <= MAX_STATUS_TEXT_CHARS:
+        return False
+    try:
+        decoded = json.loads(text, object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError):
+        return False
+    return _valid_status_data(decoded)
 
 
 def validate_tool_list(result):
