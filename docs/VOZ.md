@@ -1,6 +1,6 @@
 # Interação por voz — proposta para a LUNA
 
-Estado: especificação de produto com primeiro componente isolado de interpretação textual, ainda sem integração de áudio nem validação no Windows. Este documento não concede acesso ao microfone, ao computador, a serviços externos ou a dados biométricos. A implementação de cada capacidade de execução ou captura exige autorização humana específica.
+Estado: especificação de produto com componentes isolados de interpretação textual e modelagem de estados, ainda sem integração de áudio nem validação no Windows. Este documento não concede acesso ao microfone, ao computador, a serviços externos ou a dados biométricos. A implementação de cada capacidade de execução ou captura exige autorização humana específica.
 
 ## Experiência pretendida
 
@@ -47,3 +47,14 @@ A validação deve distinguir testes automatizados de estados simulados, testes 
 `integracoes/luna_voice_text.py` e `tests/test_voice_text.py` verificam a chamada inicial "Luna", uma solicitação na mesma frase, a continuação durante o estado ouvindo e o cancelamento explícito da conversa. Menções no meio da frase, palavras parecidas, transcrições sinalizadas como incertas e entradas novas durante processamento/resposta não disparam uma solicitação. Quando a voz está desativada, tudo é ignorado.
 
 O componente só retorna uma classificação e, quando aplicável, texto para uma conversa futura. Não controla microfone, não reconhece locutor, não armazena dados, não executa ações e não está conectado à interface ou à sessão real. Um adaptador futuro deverá fornecer os estados reais, gerenciar silêncio/tempo de sessão, consentimento, cancelamento e autorização independentemente da interpretação textual. A classificação de pedido não é permissão para acessar arquivos, aplicativos ou o computador.
+
+## Segundo incremento: estados de conversa simulados
+
+`integracoes/luna_voice_session.py` representa somente estados e eventos, sem controlar áudio, tempo, conexão ou tarefas. Os testes combinam o interpretador textual com os eventos simulados:
+
+- A sessão inicia desativada. Um evento explícito de habilitação, que um futuro adaptador só poderá emitir após consentimento local, permite aguardar a chamada.
+- A chamada pode iniciar a escuta ou levar uma solicitação textual à fase de processamento. A fase de resposta exige evento de início efetivo da saída, não apenas a chegada de texto.
+- Silêncio na escuta ou cancelamento volta à espera; falha e desativação retornam ao estado desativado. Transcrição incerta não renova a sessão.
+- Cada mudança de fase incrementa uma geração. O adaptador deve associar eventos assíncronos à geração da fase que os originou, descartando resultados atrasados após cancelamento, falha ou desativação. Desativar independe da geração e invalida eventos anteriores mesmo quando a sessão já está desativada; uma habilitação enfileirada antes da revogação não reabre a sessão.
+
+A máquina não mantém transcrições, não é fonte de consentimento e não concede permissões. O silêncio é um evento de teste, não detecção de áudio nem temporizador implementado. Um futuro adaptador deverá cancelar efetivamente captura e reprodução, validar consentimento e revogação, vincular as gerações às operações reais e representar estados confirmados na interface. Nenhuma integração ou acesso local é introduzido neste incremento.
