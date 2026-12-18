@@ -54,8 +54,13 @@ class Dashboard:
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure(".", background=PANEL, foreground=TEXT, font=("Segoe UI", 10))
-        style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=28)
-        style.configure("Treeview.Heading", background="#23384b", foreground=TEXT)
+        style.configure("Treeview", background=PANEL, fieldbackground=PANEL,
+                        foreground=TEXT, rowheight=30, bordercolor="#304354",
+                        lightcolor="#304354", darkcolor="#304354")
+        style.map("Treeview", background=[("selected", "#20546b")],
+                  foreground=[("selected", "#ffffff")])
+        style.configure("Treeview.Heading", background="#23384b", foreground=TEXT,
+                        font=("Segoe UI", 10, "bold"), padding=(8, 6))
         style.configure("TButton", padding=9)
         style.map("TButton", background=[("active", "#2b4355")])
         header = tk.Frame(root, bg=BG)
