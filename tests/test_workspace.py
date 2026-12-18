@@ -172,7 +172,9 @@ class WorkspaceTests(unittest.TestCase):
                         w.locate(disk, path, local_state)
             session = w.create_session(local_state, disk, self.pid)
             req = {"v": 1, "action": "workspace_list", "session": session["id"], "path": ""}
-            issue = dict(self.issue, created_at=datetime.now(timezone.utc).isoformat())
+            # Use the session timestamp, as in setUp, to avoid differences between
+            # Windows clock APIs. The authorization checks remain unchanged.
+            issue = dict(self.issue, created_at=datetime.fromtimestamp(session["issued"], timezone.utc).isoformat())
             entries = w.run(req, local_state, self.pid, issue)["entries"]
             self.assertEqual({entry["name"] for entry in entries}, {"Projects", "Users"})
 

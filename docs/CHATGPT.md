@@ -71,6 +71,10 @@ O registro `UPDATE_WORKSPACE_RESULT.json` contem somente estado e instante UTC. 
 
 Esta funcionalidade nao prova que o Windows MCP, transferencia de arquivos pessoais, interface grafica ou ChatGPT MCP direto estejam ativos. Para conferir a atualizacao real, compare o relatorio de `status` antes e depois de uma proxima atualizacao automatica, sem fechar manualmente o painel.
 
+## Diagnóstico MCP local (v0.15)
+
+`luna_status` informa o último estado recente da ponte sem exigir uma oferta de arquivo. O resultado não comprova que o processo esteja vivo nem que o transporte remoto esteja funcionando. `file_offer_active` continua independente; nenhuma leitura de arquivo é autorizada pelo diagnóstico.
+
 ## Controle de mouse e teclado em toda a area de trabalho (v0.14)
 
 **Autorizacao presencial obrigatoria:** inicie a ponte pelo painel e marque **Controle total da tela (5 min)**. Leia e confirme o aviso local. Esta autorizacao e **independente** de **Acesso ampliado** e permite mover o ponteiro e clicar em qualquer coordenada visivel do desktop virtual do Windows (incluindo barra de tarefas, desktop e janelas de programas), alem de digitar caracteres simples ou algumas teclas individuais no aplicativo atualmente em foco. O Windows pode impedir entrada em janelas elevadas e telas protegidas; a Luna nao tenta contornar isso.

@@ -36,7 +36,7 @@ Se já configurou uma versão anterior, preserve os campos válidos; o campo ope
 ## Painel local
 
 - Iniciar ponte: inicia o executor restrito, sem prompts presenciais.
-- ONLINE significa consulta recente à fila privada concluída pelo processo deste painel; não comprova que a solicitação do ChatGPT foi executada.
+- ONLINE (GitHub) significa consulta recente à fila privada concluída pelo processo deste painel; não comprova a conexão MCP direta nem que uma solicitação do ChatGPT foi executada. Se a fila estiver desatualizada ou falhar, consulte **Log local**. Se a ponte encerrar, o painel exibe o código de saída do processo (0 indica encerramento normal, não comprova conectividade).
 - Configuração: abre o JSON local. Alterações exigem reiniciar a ponte.
 - Histórico local: mostra horário UTC, issue, ação e etapa (claimed, handled, reported). Reported significa resposta publicada e issue fechada, não que a operação solicitada tenha sido bem-sucedida. O histórico não registra conteúdo dos pedidos ou respostas.
 - Parada de emergência: cria marcador STOP persistente e encerra o processo iniciado pelo painel. Outras instâncias atualizadas conferem esse marcador antes de executar novas operações. Não desfaz operações já iniciadas, não fecha aplicativos externos e não garante cancelamento de uma solicitação de rede em andamento.
@@ -237,6 +237,18 @@ O painel tem a opcao **ChatGPT direto (MCP remoto)**. Ligada, a Luna publica um 
 - **Revogacao:** desmarcar, fechar a Luna, parada de emergencia, atualizacao, ponte encerrada ou painel travado (45 s) apagam tokens, encerram o servidor e desligam o Funnel. Nada e restaurado depois.
 
 Requisitos: [Tailscale](https://tailscale.com/download/windows) instalado e logado, com HTTPS e Funnel habilitados na conta (o primeiro `tailscale funnel` mostra o link), e `.\preparar-mcp.bat` executado. No ChatGPT: **Configuracoes → Plugins**, criar plugin com a URL acima e autenticacao **OAuth**. Detalhes em `docs/CHATGPT.md`.
+
+## Atualização v0.15 — diagnóstico e estabilidade
+
+O painel distingue a consulta à fila GitHub do MCP direto e apresenta o código de saída da ponte. O diagnóstico local rejeita metadados inválidos ou desatualizados. O servidor MCP local pode consultar o último estado registrado da ponte mesmo sem oferta de arquivo; esse estado não comprova que o processo ainda esteja vivo. A conexão MCP direta pelo ChatGPT Web, as transferências no computador real e o controle gráfico ainda precisam de validação prática. As permissões existentes e a parada de emergência não foram alteradas.
+
+## Diagnóstico de comunicação sem rede
+
+Para separar problemas de instalação local de falhas da fila GitHub, execute `py -3 luna_bridge.py --local-doctor` (ou `.venv\Scripts\python.exe luna_bridge.py --local-doctor` se usar o ambiente virtual). O relatório JSON informa a versão do Python e da Luna, presença do GitHub CLI e do pacote MCP, presença do arquivo de configuração, parada, manutenção e último estado registrado da ponte. Não lê o conteúdo da configuração nem realiza chamadas de rede. A presença do pacote MCP não comprova que o servidor funciona, e o heartbeat não comprova que a ponte continua viva. Use `diagnostico.bat` para apresentar primeiro o diagnóstico local e depois verificar a fila GitHub. O launcher mostra os códigos de saída das duas etapas e retorna um código diferente de zero se alguma delas falhar; o código local tem prioridade quando ambas falham. Um código zero do diagnóstico local indica que o relatório foi produzido, não que todos os componentes estão disponíveis.
+
+## Autoteste do MCP local
+
+Depois de executar `preparar-mcp.bat`, abra `diagnostico-mcp.bat` ou execute `.venv\Scripts\python.exe integracoes\luna_mcp_probe.py` na raiz do projeto. O launcher informa se o ambiente virtual está ausente e preserva o código de saída do autoteste. O teste usa um diretório temporário vazio, inicia o servidor stdio local, negocia o protocolo, confere a lista exata de ferramentas, consulta `luna_status` e exige que as três ferramentas de transferência recusem pedidos com o estado isolado, sem oferta de arquivo. Os identificadores usados são fictícios. Não acessa arquivos pessoais, não abre portas e não altera permissões. O resultado `local_mcp: passed` confirma apenas o protocolo local nesse ambiente; não confirma a conexão remota com o ChatGPT. A suíte padrão testa a validação das respostas e a sequência de chamadas com um cliente simulado, sem depender do SDK opcional; a execução do autoteste completo requer o SDK instalado.
 
 ## Testes
 
