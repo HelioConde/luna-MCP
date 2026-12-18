@@ -11,4 +11,8 @@ O histórico local atualmente registra a etapa mais recente de cada solicitaçã
 
 O resumo só conta o recorte recebido (até 200 linhas, limite já existente em `recent()`). Não calcula taxa de sucesso, porcentagem de conclusão da fila ou quantidade de tarefas atualmente em execução. Não deduplica pelo número da issue, pois números iguais em repositórios diferentes são possíveis. O resumo não retém data, número, ação ou conteúdo arbitrário de etapa; só retorna contagens e rótulos fixos. Um recorte vazio é diferente de falha de leitura: a futura interface deve exibir indisponibilidade quando a consulta falhar, não inventar uma lista vazia.
 
-Sete testes usam exclusivamente linhas fictícias. Este incremento prepara a apresentação sem alterar o painel (há uma PR de comunicação existente que também modifica o painel), a fila, a revogação ou os controles. Integração visual e validação real ainda pendentes.
+O primeiro incremento foi um componente isolado, com sete testes de linhas fictícias. Não alterou painel, fila, revogação ou controles.
+
+## Integração no painel
+
+O painel utiliza o mesmo recorte de histórico e a mesma frequência de atualização existentes, exibindo as contagens no cabeçalho da tabela e os rótulos traduzidos na coluna Etapa. Quando a leitura falha, preserva as últimas linhas e informa explicitamente que podem estar desatualizadas; ao recuperar a leitura, atualiza o resumo mesmo se as linhas forem idênticas. Um recorte realmente vazio limpa a tabela. Cinco testes com objetos simulados verificam essa apresentação, sem criar uma janela ou consultar o banco. A validação visual real no Windows continua pendente.
