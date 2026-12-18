@@ -21,6 +21,7 @@ from luna_bridge import STATE, VERSION, load_config
 from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
 from luna_history_summary import stage_label, summarize_recent
 from luna_dashboard_visual import draw_connection_core, CORE_BACKGROUND
+from luna_visual_audit import audit_dashboard, CONTROL_LABELS
 
 from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
 from luna_review import (enabled as review_enabled, enable as review_enable,
@@ -108,11 +109,14 @@ class Dashboard:
         buttons.pack(fill="x", padx=22, pady=(0, 12))
         self.start_button = ttk.Button(buttons, text="Iniciar ponte", command=self.start)
         self.start_button.pack(side="left", padx=(0, 8))
-        tk.Button(buttons, text="PARADA DE EMERGENCIA", command=self.stop,
-                  bg="#a52e42", fg="white", activebackground="#c43b50", activeforeground="white",
-                  relief="flat", padx=12, pady=10).pack(side="left", padx=(0, 8))
-        ttk.Button(buttons, text="Configuracao", command=self.config).pack(side="left", padx=(0, 8))
-        ttk.Button(buttons, text="Log local", command=self.log).pack(side="left", padx=(0, 8))
+        self.stop_button = tk.Button(buttons, text="PARADA DE EMERGENCIA", command=self.stop,
+                                     bg="#a52e42", fg="white", activebackground="#c43b50", activeforeground="white",
+                                     relief="flat", padx=12, pady=10)
+        self.stop_button.pack(side="left", padx=(0, 8))
+        self.config_button = ttk.Button(buttons, text="Configuracao", command=self.config)
+        self.config_button.pack(side="left", padx=(0, 8))
+        self.log_button = ttk.Button(buttons, text="Log local", command=self.log)
+        self.log_button.pack(side="left", padx=(0, 8))
         self.capture_button = ttk.Button(buttons, text="Capturar PNG", command=self.capture_screen)
         self.capture_button.pack(side="left")
         update_row = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground="#263f51")
@@ -166,6 +170,21 @@ class Dashboard:
         tk.Label(root, textvariable=self.selftest_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 4))
         self.media_text = tk.StringVar(value="Autoteste PNG: requer acesso ampliado ativo")
         tk.Label(root, textvariable=self.media_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
+        audit_row = tk.Frame(root, bg=PANEL)
+        audit_row.pack(fill="x", padx=22, pady=(0, 6))
+        self.audit_var = tk.BooleanVar(value=False)
+        self.audit_report = None
+        self.audit_preview = None
+        self.audit_toggle = ttk.Checkbutton(audit_row, text="Auditoria visual local",
+                                             variable=self.audit_var, command=self.toggle_visual_audit,
+                                             style="Card.TCheckbutton")
+        self.audit_toggle.pack(side="left", padx=(8, 8), pady=3)
+        self.audit_view = ttk.Button(audit_row, text="Ver relatório", command=self.show_visual_audit,
+                                     state="disabled")
+        self.audit_view.pack(side="left", padx=(0, 8), pady=3)
+        self.audit_text = tk.StringVar(value="Desativada | Sem envio")
+        tk.Label(audit_row, textvariable=self.audit_text, bg=PANEL, fg=MUTED,
+                 justify="left", anchor="w").pack(side="left", fill="x", expand=True)
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
         self.history_text = tk.StringVar(value="Histórico local | Aguardando leitura")
@@ -181,6 +200,17 @@ class Dashboard:
         self.tree.pack(fill="both", expand=True)
         tk.Label(root, text="Parar a ponte nao fecha programas ja abertos. Dados e historico ficam no PC.",
                  fg=MUTED, bg=BG, wraplength=800).pack(anchor="w", padx=22, pady=(0, 14))
+        self.audit_widgets = {
+            "core": self.core_canvas, "connection": self.connection_label,
+            "start": self.start_button, "stop": self.stop_button,
+            "config": self.config_button, "log": self.log_button,
+            "capture": self.capture_button, "auto": self.auto_button,
+            "check": self.check_button, "review": self.review_button,
+            "workspace": self.workspace_button, "graphics": self.graphics_button,
+            "offer": self.offer_button, "receive": self.receive_button,
+            "cancel": self.cancel_button, "audit_toggle": self.audit_toggle,
+            "audit_view": self.audit_view, "history": self.tree,
+        }
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
         root.after(1200, self.periodic_update)
@@ -190,6 +220,100 @@ class Dashboard:
         color, self._core_phase = draw_connection_core(
             self.core_canvas, self.status.get(), self._core_phase)
         self.connection_label.configure(fg=color)
+
+    def clear_visual_audit(self):
+        self.audit_var.set(False)
+        self.audit_report = None
+        self.audit_text.set("Desativada | Sem envio")
+        self.audit_view.configure(state="disabled")
+        if self.audit_preview is not None:
+            try:
+                self.audit_preview.destroy()
+            except tk.TclError:
+                pass
+            self.audit_preview = None
+
+    def toggle_visual_audit(self):
+        if not self.audit_var.get():
+            self.clear_visual_audit()
+            return
+        if (self.update_phase is not None or self.status.get() == "PARADA ATIVA"
+                or not messagebox.askyesno("Auditoria visual local",
+                    "Medir somente as posições e dimensões dos controles da janela LUNA "
+                    "durante esta sessão? O relatório e o esquema ficam em memória. "
+                    "Não são capturados pixels da tela, textos dinâmicos nem arquivos; "
+                    "nada é enviado. Desmarque para descartar o relatório.")):
+            self.clear_visual_audit()
+            return
+        self.refresh_visual_audit()
+
+    def refresh_visual_audit(self):
+        if not self.audit_var.get():
+            return
+        if self.update_phase is not None or self.status.get() == "PARADA ATIVA":
+            self.clear_visual_audit()
+            return
+        try:
+            # Only preselected child-widget geometry: never the screen, text,
+            # configuration, history values, paths, or other applications.
+            report = audit_dashboard(self.root, self.audit_widgets)
+        except (tk.TclError, ValueError):
+            self.audit_report = None
+            self.audit_text.set("Layout indisponível | Sem envio")
+            self.audit_view.configure(state="disabled")
+            if self.audit_preview is not None:
+                try:
+                    self.audit_preview.destroy()
+                except tk.TclError:
+                    pass
+                self.audit_preview = None
+            return
+        self.audit_report = report
+        self.audit_text.set("Relatório local | %d alertas | Sem envio" % len(report["findings"]))
+        self.audit_view.configure(state="normal")
+
+    def show_visual_audit(self):
+        report = self.audit_report
+        if not self.audit_var.get() or report is None:
+            return
+        # A static, sanitized diagram of the measured arrangement. It is not
+        # a screenshot; names are fixed labels and no dynamic text is read.
+        if self.audit_preview is not None:
+            try:
+                self.audit_preview.destroy()
+            except tk.TclError:
+                pass
+        preview = self.audit_preview = tk.Toplevel(self.root)
+        preview.title("LUNA | Esquema visual local (sem envio)")
+        preview.configure(bg=BG)
+        preview.geometry("760x660")
+        tk.Label(preview, text="Esquema do painel no momento da abertura — sem pixels da tela",
+                 bg=BG, fg=TEXT, font=("Segoe UI", 11, "bold")).pack(pady=8)
+        width, height = report["viewport"]
+        scale = min(680 / width, 340 / height)
+        canvas = tk.Canvas(preview, width=int(width * scale) + 2,
+                           height=int(height * scale) + 2, bg=CORE_BACKGROUND,
+                           highlightthickness=1, highlightbackground="#315064")
+        canvas.pack(padx=12, pady=(0, 8))
+        for control in report["controls"]:
+            bounds = control["bounds"]
+            if bounds is None:
+                continue
+            x, y, w, h = bounds
+            x1, y1 = max(0, x), max(0, y)
+            x2, y2 = min(width, x + w), min(height, y + h)
+            if x2 <= x1 or y2 <= y1:
+                continue
+            coords = (x1 * scale, y1 * scale, x2 * scale, y2 * scale)
+            canvas.create_rectangle(*coords, outline=ACCENT, fill="#173849")
+            if (x2 - x1) * scale >= 75 and (y2 - y1) * scale >= 12:
+                canvas.create_text(coords[0] + 3, (coords[1] + coords[3]) / 2,
+                                   text=CONTROL_LABELS[control["id"]], fill=TEXT,
+                                   font=("Segoe UI", 7), anchor="w")
+        text = tk.Text(preview, bg=PANEL, fg=TEXT, wrap="none", height=12)
+        text.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        text.insert("1.0", json.dumps(report, ensure_ascii=False, indent=2))
+        text.configure(state="disabled")
 
     def toggle_auto(self):
         try:
@@ -762,6 +886,7 @@ class Dashboard:
         except (OSError, ValueError, TypeError):
             self.summary.set("Configuracao ausente ou invalida. Execute configurar.ps1.")
         self.refresh_history()
+        self.refresh_visual_audit()
         self.root.after(1500, self.refresh)
 
     def close(self):
