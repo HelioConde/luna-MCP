@@ -2,7 +2,7 @@ import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call
-from integracoes.luna_mcp_probe import (EMPTY_STATUS, EXPECTED, check_protocol,
+from integracoes.luna_mcp_probe import (EMPTY_STATUS, EXPECTED, MAX_STATUS_TEXT_CHARS, check_protocol,
                                        validate_denial, validate_status)
 
 class MCPProbeTests(unittest.TestCase):
@@ -25,6 +25,46 @@ class MCPProbeTests(unittest.TestCase):
         self.assertFalse(validate_status(SimpleNamespace(isError=False, content=[
             SimpleNamespace(type="text", text="not JSON")])))
         self.assertFalse(validate_status(SimpleNamespace(isError=False, content=[])))
+
+    def test_consistent_dual_representation(self):
+        result = SimpleNamespace(isError=False, structuredContent=dict(EMPTY_STATUS),
+                                 content=[SimpleNamespace(type="text", text=json.dumps(EMPTY_STATUS))])
+        self.assertTrue(validate_status(result))
+
+    def test_valid_structured_status_cannot_hide_conflicting_content(self):
+        for blocks in (
+            [SimpleNamespace(type="text", text=json.dumps(dict(EMPTY_STATUS, bridge="connected")))],
+            [SimpleNamespace(type="text", text="not JSON")],
+            [SimpleNamespace(type="image")],
+            [SimpleNamespace(type="text", text=json.dumps(EMPTY_STATUS))] * 2,
+            None,
+        ):
+            with self.subTest(blocks=blocks):
+                self.assertFalse(validate_status(SimpleNamespace(
+                    isError=False, structuredContent=dict(EMPTY_STATUS), content=blocks)))
+
+    def test_valid_text_cannot_hide_invalid_structured_status(self):
+        result = SimpleNamespace(isError=False, structuredContent=dict(EMPTY_STATUS, stopped=0),
+                                 content=[SimpleNamespace(type="text", text=json.dumps(EMPTY_STATUS))])
+        self.assertFalse(validate_status(result))
+
+    def test_ambiguous_duplicate_keys_are_rejected(self):
+        valid = json.dumps(EMPTY_STATUS)
+        for prefix in ('{"stopped": true, ', '{"stopped": false, '):
+            text = prefix + valid[1:]
+            for data in (None, dict(EMPTY_STATUS)):
+                with self.subTest(prefix=prefix, structured=data is not None):
+                    self.assertFalse(validate_status(SimpleNamespace(
+                        isError=False, structuredContent=data,
+                        content=[SimpleNamespace(type="text", text=text)])))
+
+    def test_status_text_rejects_oversize_and_non_string(self):
+        for text in (json.dumps(EMPTY_STATUS) + " " * MAX_STATUS_TEXT_CHARS,
+                     b"{}", None, "", "[" * 1500 + "]" * 1500):
+            with self.subTest(length=len(text) if isinstance(text, (str, bytes)) else None):
+                self.assertFalse(validate_status(SimpleNamespace(
+                    isError=False, structuredContent=dict(EMPTY_STATUS),
+                    content=[SimpleNamespace(type="text", text=text)])))
 
 class ProtocolGuardTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self, results, names=None):
