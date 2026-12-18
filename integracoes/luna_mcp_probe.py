@@ -11,12 +11,12 @@ EMPTY_STATUS = {"stopped": False, "maintenance": False,
                 "bridge": "unknown", "file_offer_active": False}
 
 def validate_status(result):
-    if getattr(result, "isError", True):
+    if getattr(result, "isError", None) is not False:
         return False
     data = getattr(result, "structuredContent", None)
     if data is None:
         blocks = getattr(result, "content", [])
-        if len(blocks) != 1 or getattr(blocks[0], "type", None) != "text":
+        if not isinstance(blocks, (list, tuple)) or len(blocks) != 1 or getattr(blocks[0], "type", None) != "text":
             return False
         try:
             data = json.loads(blocks[0].text)
@@ -24,6 +24,46 @@ def validate_status(result):
             return False
     return isinstance(data, dict) and data == EMPTY_STATUS and all(
         type(data[key]) is type(value) for key, value in EMPTY_STATUS.items())
+
+
+def validate_tool_list(result):
+    tools = getattr(result, "tools", None)
+    if not isinstance(tools, (list, tuple)) or len(tools) != len(EXPECTED):
+        return False
+    names = [getattr(tool, "name", None) for tool in tools]
+    return all(type(name) is str for name in names) and set(names) == EXPECTED
+
+
+def validate_denial(result):
+    """A denied call must return an explicit error, without image or resource data."""
+    if getattr(result, "isError", None) is not True:
+        return False
+    data = getattr(result, "structuredContent", None)
+    if data is not None and data != {}:
+        return False
+    blocks = getattr(result, "content", None)
+    return isinstance(blocks, (list, tuple)) and bool(blocks) and all(
+        getattr(block, "type", None) == "text" for block in blocks)
+
+
+async def check_protocol(session):
+    """Exercise only the isolated probe session, with no file offer or personal paths."""
+    await session.initialize()
+    tools = await session.list_tools()
+    if not validate_tool_list(tools):
+        raise RuntimeError("unexpected tool list")
+    result = await session.call_tool("luna_status", arguments={})
+    if not validate_status(result):
+        raise RuntimeError("unexpected isolated status")
+    dummy_offer = "0" * 32
+    for name, arguments in (
+        ("luna_transfer_info", {}),
+        ("luna_read_file_chunk", {"offer": dummy_offer, "offset": 0}),
+        ("luna_view_approved_image", {"offer": dummy_offer}),
+    ):
+        result = await session.call_tool(name, arguments=arguments)
+        if not validate_denial(result):
+            raise RuntimeError("unexpected result without authorized offer")
 
 async def probe():
     import anyio
@@ -37,13 +77,7 @@ async def probe():
         with anyio.fail_after(20):
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    tools = await session.list_tools()
-                    if {tool.name for tool in tools.tools} != EXPECTED:
-                        raise RuntimeError("unexpected tool list")
-                    result = await session.call_tool("luna_status", arguments={})
-                    if not validate_status(result):
-                        raise RuntimeError("unexpected isolated status")
+                    await check_protocol(session)
 
 def main():
     try:
@@ -52,7 +86,7 @@ def main():
         print(json.dumps({"local_mcp": "failed", "error_type": type(exc).__name__}))
         return 1
     print(json.dumps({"local_mcp": "passed", "isolated_state": True,
-                      "remote_mcp_verified": False}))
+                      "unapproved_transfers_denied": True, "remote_mcp_verified": False}))
     return 0
 
 if __name__ == "__main__":
