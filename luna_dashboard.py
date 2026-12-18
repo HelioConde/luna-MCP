@@ -19,6 +19,7 @@ from pathlib import Path
 
 from luna_bridge import STATE, VERSION, load_config
 from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
+from luna_history_summary import stage_label, summarize_recent
 
 from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
 from luna_review import (enabled as review_enabled, enable as review_enable,
@@ -148,9 +149,11 @@ class Dashboard:
         tk.Label(root, textvariable=self.media_text, fg=MUTED, bg=BG, wraplength=800, justify="left").pack(anchor="w", padx=22, pady=(0, 10))
         frame = tk.Frame(root, bg=BG)
         frame.pack(fill="both", expand=True, padx=22, pady=(0, 12))
-        tk.Label(frame, text="HISTORICO LOCAL DE TAREFAS", fg=MUTED, bg=BG, font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 8))
+        self.history_text = tk.StringVar(value="Histórico local | Aguardando leitura")
+        tk.Label(frame, textvariable=self.history_text, fg=MUTED, bg=BG,
+                 font=("Segoe UI", 10, "bold"), wraplength=650, justify="left").pack(anchor="w", pady=(0, 8))
         self.tree = ttk.Treeview(frame, columns=("time", "issue", "action", "stage"), show="headings")
-        for key, title, width in [("time", "UTC", 220), ("issue", "Issue", 65), ("action", "Acao", 160), ("stage", "Etapa", 145)]:
+        for key, title, width in [("time", "UTC", 195), ("issue", "Issue", 65), ("action", "Ação", 140), ("stage", "Etapa", 275)]:
             self.tree.heading(key, text=title)
             self.tree.column(key, width=width, minwidth=55)
         bar = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
@@ -599,6 +602,26 @@ class Dashboard:
         except (OSError, KeyError):
             messagebox.showerror("Luna", "Nao foi possivel abrir o arquivo.")
 
+    def refresh_history(self):
+        """Present the existing history snapshot, without inferring task success."""
+        try:
+            rows = recent(STATE)
+            summary = summarize_recent(rows)
+        except (OSError, sqlite3.Error, ValueError):
+            # Keep the last displayed rows, but never imply they are current.
+            self.history_text.set("Histórico indisponível | Últimos registros podem estar desatualizados")
+            return
+        if rows != getattr(self, "_last_rows", None):
+            self.tree.delete(*self.tree.get_children())
+            for row in rows:
+                if type(row) in (list, tuple) and len(row) == 4:
+                    values = (*row[:3], stage_label(row[3]))
+                else:
+                    values = ("—", "—", "—", stage_label(None))
+                self.tree.insert("", "end", values=values)
+            self._last_rows = rows
+        self.history_text.set("Histórico local | " + summary.format_pt_br())
+
     def refresh(self):
         running = self.worker is not None and self.worker.poll() is None
         busy = self.update_phase is not None
@@ -713,15 +736,7 @@ class Dashboard:
                              (len(cfg.get("projects", {})), len(cfg.get("apps", {})), len(cfg.get("unattended_apps", []))))
         except (OSError, ValueError, TypeError):
             self.summary.set("Configuracao ausente ou invalida. Execute configurar.ps1.")
-        try:
-            rows = recent(STATE)
-            if rows != getattr(self, "_last_rows", None):
-                self.tree.delete(*self.tree.get_children())
-                for row in rows:
-                    self.tree.insert("", "end", values=row)
-                self._last_rows = rows
-        except (OSError, sqlite3.Error):
-            pass
+        self.refresh_history()
         self.root.after(1500, self.refresh)
 
     def close(self):
