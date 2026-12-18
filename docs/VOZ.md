@@ -1,6 +1,6 @@
 # Interação por voz — proposta para a LUNA
 
-Estado: especificação de produto com componentes isolados de interpretação textual e modelagem de estados, ainda sem integração de áudio nem validação no Windows. Este documento não concede acesso ao microfone, ao computador, a serviços externos ou a dados biométricos. A implementação de cada capacidade de execução ou captura exige autorização humana específica.
+Estado: especificação de produto com componentes isolados de interpretação textual, modelagem de estados e preparação de texto de saída, ainda sem integração de áudio nem validação no Windows. Este documento não concede acesso ao microfone, ao computador, a serviços externos ou a dados biométricos. A implementação de cada capacidade de execução ou captura exige autorização humana específica.
 
 ## Experiência pretendida
 
@@ -58,3 +58,9 @@ O componente só retorna uma classificação e, quando aplicável, texto para um
 - Cada mudança de fase incrementa uma geração. O adaptador deve associar eventos assíncronos à geração da fase que os originou, descartando resultados atrasados após cancelamento, falha ou desativação. Desativar independe da geração e invalida eventos anteriores mesmo quando a sessão já está desativada; uma habilitação enfileirada antes da revogação não reabre a sessão.
 
 A máquina não mantém transcrições, não é fonte de consentimento e não concede permissões. O silêncio é um evento de teste, não detecção de áudio nem temporizador implementado. Um futuro adaptador deverá cancelar efetivamente captura e reprodução, validar consentimento e revogação, vincular as gerações às operações reais e representar estados confirmados na interface. Nenhuma integração ou acesso local é introduzido neste incremento.
+
+## Terceiro incremento: preparação do texto para síntese
+
+O módulo isolado `integracoes/luna_voice_output.py` prepara fragmentos de texto com idioma fixo `pt-BR`: até 4.096 caracteres de entrada e 240 por fragmento. A divisão prefere finais de frase e, quando necessário, espaços entre palavras; conserva o conteúdo e normaliza apenas espaços. Entradas vazias, excessivas, com palavras longas demais, caracteres de controle não suportados ou sinais de marcação `<` e `>` são recusadas sem truncar a resposta. Nesses casos, o futuro adaptador deverá manter a resposta visual, sem inventar fala.
+
+Os testes usam texto fictício, inclusive acentos e pontuação. Não há síntese, reprodução, acesso ao microfone, armazenamento, envio de texto ou biblioteca de áudio. Os fragmentos não aparecem na representação padrão do plano, mas isso não substitui a obrigação do adaptador de nunca registrá-los em logs. A futura integração deve usar um motor local em modo de texto simples (sem SSML ou execução de comandos), verificar disponibilidade real de voz em português e só reproduzir após autorização específica. Antes de cada fragmento, deve validar a sessão vigente e permitir interrupção do áudio, descartando fragmentos antigos após cancelamento ou revogação. Nenhuma dessas operações reais é implementada por este módulo.
