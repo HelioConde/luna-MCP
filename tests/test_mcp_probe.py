@@ -1,10 +1,12 @@
 import json
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, call
-from integracoes.luna_mcp_probe import (DENIAL_MESSAGE, EMPTY_STATUS, EXPECTED,
-                                       MAX_STATUS_TEXT_CHARS, TRANSFER_TOOLS, check_protocol,
-                                       validate_denial, validate_status)
+from unittest.mock import AsyncMock, call, patch
+from integracoes.luna_mcp_probe import (CHECK_STAGES, DENIAL_MESSAGE, EMPTY_STATUS, EXPECTED,
+                                       MAX_STATUS_TEXT_CHARS, TRANSFER_TOOLS, ProbeProgress,
+                                       check_protocol, main, validate_denial, validate_status)
 
 class MCPProbeTests(unittest.TestCase):
     def test_structured_status(self):
@@ -93,6 +95,56 @@ class ProtocolGuardTests(unittest.IsolatedAsyncioTestCase):
             call("luna_view_approved_image", arguments={"offer": "0" * 32}),
         ])
 
+    async def test_progress_confirms_only_verified_checks(self):
+        progress = ProbeProgress()
+        session = self.make_session(None)
+        await check_protocol(session, progress)
+        self.assertEqual(tuple(progress.completed), CHECK_STAGES)
+        self.assertFalse(progress.invalid_response)
+
+    async def test_initialization_exception_identifies_stage_without_completing_checks(self):
+        progress = ProbeProgress()
+        session = self.make_session(None)
+        session.initialize.side_effect = TimeoutError("PRIVATE_MESSAGE")
+        with self.assertRaises(TimeoutError) as caught:
+            await check_protocol(session, progress)
+        report = progress.failure_report(caught.exception)
+        self.assertEqual(report["failure_stage"], "initialize")
+        self.assertEqual(report["reason"], "timeout")
+        self.assertEqual(report["checks_completed"], [])
+        self.assertNotIn("PRIVATE_MESSAGE", json.dumps(report))
+        session.list_tools.assert_not_awaited()
+        session.call_tool.assert_not_awaited()
+
+    async def test_invalid_list_and_status_report_only_prior_steps(self):
+        cases = (
+            (self.make_session([], sorted(EXPECTED) + ["bad"]), "tool_list", ["initialize"]),
+            (self.make_session([SimpleNamespace(isError=True)]), "status", ["initialize", "tool_list"]),
+        )
+        for session, stage, completed in cases:
+            progress = ProbeProgress()
+            with self.subTest(stage=stage), self.assertRaises(RuntimeError) as caught:
+                await check_protocol(session, progress)
+            report = progress.failure_report(caught.exception)
+            self.assertEqual(report["failure_stage"], stage)
+            self.assertEqual(report["reason"], "invalid_response")
+            self.assertEqual(report["checks_completed"], completed)
+
+    async def test_denial_failure_points_to_the_correct_tool(self):
+        status = SimpleNamespace(isError=False, structuredContent=dict(EMPTY_STATUS))
+        denied = SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text=DENIAL_MESSAGE)])
+        for index, stage in enumerate(CHECK_STAGES[3:]):
+            results = [status, denied, denied, denied]
+            results[index + 1] = SimpleNamespace(isError=True, content=[])
+            progress = ProbeProgress()
+            session = self.make_session(results)
+            with self.subTest(stage=stage), self.assertRaises(RuntimeError) as caught:
+                await check_protocol(session, progress)
+            report = progress.failure_report(caught.exception)
+            self.assertEqual(report["failure_stage"], stage)
+            self.assertEqual(report["checks_completed"], list(CHECK_STAGES[:3 + index]))
+            self.assertEqual(report["reason"], "invalid_response")
+
     async def test_duplicate_tool_is_rejected_before_calls(self):
         session = self.make_session([], sorted(EXPECTED) + ["luna_status"])
         with self.assertRaisesRegex(RuntimeError, "unexpected tool list"):
@@ -165,6 +217,83 @@ class ProtocolGuardTests(unittest.IsolatedAsyncioTestCase):
         for value in (None, 0, ""):
             self.assertFalse(validate_status(SimpleNamespace(isError=value, structuredContent=EMPTY_STATUS)))
         self.assertFalse(validate_status(SimpleNamespace(isError=False, content=None)))
+
+class ProbeReportTests(unittest.TestCase):
+    def run_main(self, side_effect):
+        output = StringIO()
+        with patch("integracoes.luna_mcp_probe.probe", side_effect=side_effect), redirect_stdout(output):
+            result = main()
+        return result, json.loads(output.getvalue())
+
+    def test_progress_rejects_unknown_stage_and_out_of_order_completion(self):
+        progress = ProbeProgress()
+        with self.assertRaises(ValueError):
+            progress.begin("PRIVATE")
+        self.assertEqual(progress.stage, "dependencies")
+        progress.begin("status")
+        with self.assertRaises(RuntimeError):
+            progress.verified()
+        self.assertEqual(progress.completed, [])
+
+    def test_main_reports_dependency_failure_without_exception_payload(self):
+        async def fails(progress):
+            progress.begin("dependencies")
+            raise ImportError("PRIVATE_PATH")
+        code, report = self.run_main(fails)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["reason"], "dependency_unavailable")
+        self.assertEqual(report["failure_stage"], "dependencies")
+        self.assertFalse(report["remote_mcp_verified"])
+        self.assertNotIn("PRIVATE_PATH", json.dumps(report))
+
+    def test_grouped_error_retains_invalid_response_stage(self):
+        async def fails(progress):
+            progress.begin("status")
+            progress.invalid_response = True
+            raise ExceptionGroup("PRIVATE_GROUP", [RuntimeError("PRIVATE_TEXT")])
+        code, report = self.run_main(fails)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["error_type"], "ExceptionGroup")
+        self.assertEqual(report["reason"], "invalid_response")
+        self.assertEqual(report["failure_stage"], "status")
+        self.assertNotIn("PRIVATE", json.dumps(report))
+
+    def test_main_does_not_report_success_after_incomplete_probe(self):
+        async def incomplete(progress):
+            progress.begin("initialize")
+            progress.verified()
+        code, report = self.run_main(incomplete)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["local_mcp"], "failed")
+        self.assertEqual(report["checks_completed"], ["initialize"])
+        self.assertNotIn("unapproved_transfers_denied", report)
+
+    def test_main_success_marks_only_local_protocol(self):
+        async def passes(progress):
+            for stage in CHECK_STAGES:
+                progress.begin(stage)
+                progress.verified()
+            progress.begin("cleanup")
+        code, report = self.run_main(passes)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["local_mcp"], "passed")
+        self.assertEqual(report["checks_completed"], list(CHECK_STAGES))
+        self.assertTrue(report["unapproved_transfers_denied"])
+        self.assertFalse(report["remote_mcp_verified"])
+
+    def test_cleanup_error_is_not_success_even_after_all_checks(self):
+        async def fails(progress):
+            for stage in CHECK_STAGES:
+                progress.begin(stage)
+                progress.verified()
+            progress.begin("cleanup")
+            raise OSError("PRIVATE")
+        code, report = self.run_main(fails)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["failure_stage"], "cleanup")
+        self.assertEqual(report["checks_completed"], list(CHECK_STAGES))
+        self.assertNotIn("unapproved_transfers_denied", report)
+
 
 if __name__ == "__main__":
     unittest.main()

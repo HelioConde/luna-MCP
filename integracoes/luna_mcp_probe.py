@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from dataclasses import dataclass, field
 
 EXPECTED = {"luna_status", "luna_transfer_info", "luna_read_file_chunk",
             "luna_view_approved_image"}
@@ -13,6 +14,54 @@ EMPTY_STATUS = {"stopped": False, "maintenance": False,
 MAX_STATUS_TEXT_CHARS = 4096
 DENIAL_MESSAGE = "No locally approved file offer."
 TRANSFER_TOOLS = EXPECTED - {"luna_status"}
+CHECK_STAGES = ("initialize", "tool_list", "status", "denial_transfer_info",
+                "denial_file_chunk", "denial_image")
+PROBE_STAGES = frozenset(CHECK_STAGES + ("dependencies", "isolated_state", "stdio_connect",
+                                       "session_open", "cleanup"))
+
+
+@dataclass
+class ProbeProgress:
+    """Only fixed local diagnostic stages, never response or exception content."""
+    stage: str = "dependencies"
+    completed: list = field(default_factory=list)
+    invalid_response: bool = False
+
+    def begin(self, stage):
+        if type(stage) is not str or stage not in PROBE_STAGES:
+            raise ValueError("unknown diagnostic stage")
+        self.stage = stage
+
+    def verified(self):
+        if len(self.completed) >= len(CHECK_STAGES) or self.stage != CHECK_STAGES[len(self.completed)]:
+            raise RuntimeError("unexpected diagnostic step")
+        self.completed.append(self.stage)
+
+    def reject(self, message):
+        self.invalid_response = True
+        raise RuntimeError(message)
+
+    def failure_report(self, exc):
+        # Classify with fixed labels, not arbitrary exception names/messages.
+        if self.invalid_response:
+            reason = "invalid_response"
+        elif isinstance(exc, TimeoutError):
+            reason = "timeout"
+        elif isinstance(exc, ImportError):
+            reason = "dependency_unavailable"
+        else:
+            reason = "probe_error"
+        error_type = "OtherError"
+        for known in (TimeoutError, ModuleNotFoundError, ImportError, OSError,
+                      RuntimeError, ExceptionGroup):
+            if isinstance(exc, known):
+                error_type = known.__name__
+                break
+        return {"local_mcp": "failed", "error_type": error_type,
+                "failure_stage": self.stage, "reason": reason,
+                "checks_completed": list(self.completed),
+                "remote_mcp_verified": False}
+
 
 
 def _unique_object(pairs):
@@ -87,47 +136,69 @@ def validate_denial(result, tool_name):
                     f"Error executing tool {tool_name}: {DENIAL_MESSAGE}")
 
 
-async def check_protocol(session):
+async def check_protocol(session, progress=None):
     """Exercise only the isolated probe session, with no file offer or personal paths."""
+    progress = progress if progress is not None else ProbeProgress()
+    progress.begin("initialize")
     await session.initialize()
+    progress.verified()
+    progress.begin("tool_list")
     tools = await session.list_tools()
     if not validate_tool_list(tools):
-        raise RuntimeError("unexpected tool list")
+        progress.reject("unexpected tool list")
+    progress.verified()
+    progress.begin("status")
     result = await session.call_tool("luna_status", arguments={})
     if not validate_status(result):
-        raise RuntimeError("unexpected isolated status")
+        progress.reject("unexpected isolated status")
+    progress.verified()
     dummy_offer = "0" * 32
-    for name, arguments in (
-        ("luna_transfer_info", {}),
-        ("luna_read_file_chunk", {"offer": dummy_offer, "offset": 0}),
-        ("luna_view_approved_image", {"offer": dummy_offer}),
+    for stage, name, arguments in (
+        ("denial_transfer_info", "luna_transfer_info", {}),
+        ("denial_file_chunk", "luna_read_file_chunk", {"offer": dummy_offer, "offset": 0}),
+        ("denial_image", "luna_view_approved_image", {"offer": dummy_offer}),
     ):
+        progress.begin(stage)
         result = await session.call_tool(name, arguments=arguments)
         if not validate_denial(result, name):
-            raise RuntimeError("unexpected result without authorized offer")
+            progress.reject("unexpected result without authorized offer")
+        progress.verified()
 
-async def probe():
+async def probe(progress=None):
+    progress = progress if progress is not None else ProbeProgress()
+    progress.begin("dependencies")
     import anyio
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
+    progress.begin("isolated_state")
     server = Path(__file__).resolve().with_name("luna_direct_mcp.py")
     with tempfile.TemporaryDirectory(prefix="luna-probe-") as root:
         params = StdioServerParameters(command=sys.executable, args=[str(server)],
                                       env={"LOCALAPPDATA": root})
+        progress.begin("stdio_connect")
         with anyio.fail_after(20):
             async with stdio_client(params) as (read, write):
+                progress.begin("session_open")
                 async with ClientSession(read, write) as session:
-                    await check_protocol(session)
+                    await check_protocol(session, progress)
+                    progress.begin("cleanup")
 
 def main():
+    progress = ProbeProgress()
     try:
-        asyncio.run(probe())
+        asyncio.run(probe(progress))
     except Exception as exc:
-        print(json.dumps({"local_mcp": "failed", "error_type": type(exc).__name__}))
+        print(json.dumps(progress.failure_report(exc)))
+        return 1
+    # Do not report success unless every expected step actually completed.
+    if (tuple(progress.completed) != CHECK_STAGES or progress.stage != "cleanup"
+            or progress.invalid_response):
+        print(json.dumps(progress.failure_report(RuntimeError())))
         return 1
     print(json.dumps({"local_mcp": "passed", "isolated_state": True,
-                      "unapproved_transfers_denied": True, "remote_mcp_verified": False}))
+                      "unapproved_transfers_denied": True, "remote_mcp_verified": False,
+                      "checks_completed": list(progress.completed)}))
     return 0
 
 if __name__ == "__main__":
