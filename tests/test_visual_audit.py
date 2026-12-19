@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from luna_visual_audit import CONTROL_LABELS, audit_dashboard, layout_report
+from luna_visual_audit import CONTROL_LABELS, audit_dashboard, layout_report, format_layout_findings
 from luna_dashboard import Dashboard
 from unittest.mock import patch
 
@@ -45,6 +45,42 @@ class VisualAuditTests(unittest.TestCase):
         self.assertIn({"code": "smaller_than_requested", "controls": ["start"]}, findings)
         self.assertIn({"code": "possible_overlap", "controls": ["start", "stop"]}, findings)
         self.assertNotIn({"code": "smaller_than_requested", "controls": ["history"]}, findings)
+
+    def test_summary_prioritizes_emergency_control_without_claiming_failure(self):
+        report = layout_report((100, 100), {
+            "start": sample(80, 10, 40, 20),
+            "stop": sample(90, 10, 20, 20, 40, 20),
+        })
+        original = json.dumps(report)
+        lines = format_layout_findings(report["findings"]).splitlines()
+        self.assertIn("não comprovam falhas", lines[0])
+        prioritized = [line for line in lines if line.startswith("Prioridade")]
+        self.assertEqual(len(prioritized), 3)
+        self.assertTrue(all("Emergência" in line for line in prioritized))
+        self.assertEqual(lines[1:4], prioritized)
+        self.assertTrue(lines[4].startswith("Revisar"))
+        self.assertEqual(json.dumps(report), original)
+
+    def test_summary_handles_no_alerts_and_hides_duplicate_pairs(self):
+        self.assertIn("Nenhum alerta geométrico detectado", format_layout_findings([]))
+        findings = [
+            {"code": "possible_overlap", "controls": ["start", "stop"]},
+            {"code": "possible_overlap", "controls": ["stop", "start"]},
+        ]
+        self.assertEqual(format_layout_findings(findings).count("possível sobreposição"), 1)
+
+    def test_summary_rejects_unknown_codes_ids_and_extra_fields(self):
+        invalid = [
+            {"code": "PRIVATE", "controls": ["stop"]},
+            {"code": "not_visible", "controls": ["PRIVATE"]},
+            {"code": "not_visible", "controls": ["stop"], "text": "PRIVATE"},
+            {"code": "possible_overlap", "controls": ["stop"]},
+            {"code": "possible_overlap", "controls": ["stop", "stop"]},
+        ]
+        for finding in invalid:
+            with self.subTest(finding=finding), self.assertRaises(ValueError) as caught:
+                format_layout_findings([finding])
+            self.assertNotIn("PRIVATE", str(caught.exception))
 
     def test_touching_edges_are_not_overlap(self):
         report = layout_report((100, 100), {"start": sample(0, 0, 20, 20), "stop": sample(20, 0, 20, 20)})

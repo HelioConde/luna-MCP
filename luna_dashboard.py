@@ -21,7 +21,7 @@ from luna_bridge import STATE, VERSION, load_config
 from luna_history import recent, stopped, set_stop, clear_stop, read_health, instance_lock, update_paused, request_update_pause, clear_update_pause
 from luna_history_summary import stage_label, summarize_recent
 from luna_dashboard_visual import draw_connection_core, CORE_BACKGROUND
-from luna_visual_audit import audit_dashboard, CONTROL_LABELS
+from luna_visual_audit import audit_dashboard, CONTROL_LABELS, format_layout_findings
 
 from luna_update import enabled as auto_enabled, enable as auto_enable, disable as auto_disable
 from luna_review import (enabled as review_enabled, enable as review_enable,
@@ -310,9 +310,17 @@ class Dashboard:
                 canvas.create_text(coords[0] + 3, (coords[1] + coords[3]) / 2,
                                    text=CONTROL_LABELS[control["id"]], fill=TEXT,
                                    font=("Segoe UI", 7), anchor="w")
-        text = tk.Text(preview, bg=PANEL, fg=TEXT, wrap="none", height=12)
-        text.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-        text.insert("1.0", json.dumps(report, ensure_ascii=False, indent=2))
+        report_area = tk.Frame(preview, bg=PANEL)
+        report_area.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        scrollbar = ttk.Scrollbar(report_area, orient="vertical")
+        scrollbar.pack(side="right", fill="y")
+        text = tk.Text(report_area, bg=PANEL, fg=TEXT, wrap="word", height=12,
+                       yscrollcommand=scrollbar.set)
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=text.yview)
+        text.insert("1.0", format_layout_findings(report["findings"]) +
+                    "\n\nDados geométricos (JSON)\n" +
+                    json.dumps(report, ensure_ascii=False, indent=2))
         text.configure(state="disabled")
 
     def toggle_auto(self):
