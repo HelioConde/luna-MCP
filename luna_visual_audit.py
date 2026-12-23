@@ -13,6 +13,12 @@ CONTROL_LABELS = {
     "offer": "Oferecer", "receive": "Receber", "cancel": "Cancelar",
     "audit_toggle": "Auditoria", "audit_view": "Relatório", "history": "Histórico",
 }
+FINDING_LABELS = {
+    "not_visible": "controle não visível",
+    "outside_viewport": "fora dos limites da janela",
+    "smaller_than_requested": "menor que o tamanho solicitado",
+    "possible_overlap": "possível sobreposição",
+}
 MAX_DIMENSION = 32768
 # Treeview height/width requests are intentionally flexible.
 CHECK_REQUEST = frozenset(CONTROL_LABELS) - {"history"}
@@ -61,6 +67,39 @@ def layout_report(viewport, measurements):
         "controls": controls,
         "findings": findings,
     }
+
+
+def format_layout_findings(findings):
+    """Readable, prioritized summary of existing geometry; no new measurements."""
+    if type(findings) is not list:
+        raise ValueError("invalid findings")
+    prioritized, remaining = [], []
+    seen = set()
+    for finding in findings:
+        if type(finding) is not dict or set(finding) != {"code", "controls"}:
+            raise ValueError("invalid finding")
+        code, ids = finding["code"], finding["controls"]
+        if (type(code) is not str or code not in FINDING_LABELS
+                or type(ids) is not list
+                or len(ids) != (2 if code == "possible_overlap" else 1)
+                or any(type(key) is not str or key not in CONTROL_LABELS for key in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("invalid finding details")
+        # Preserve the original report; suppress repeated alerts only in the summary.
+        key = (code, tuple(sorted(ids)))
+        if key in seen:
+            continue
+        seen.add(key)
+        label = " / ".join(CONTROL_LABELS[control] for control in ids)
+        line = f"{label}: {FINDING_LABELS[code]}."
+        if "stop" in ids:
+            prioritized.append("Prioridade — " + line)
+        else:
+            remaining.append("Revisar — " + line)
+    heading = "Alertas geométricos (indícios; não comprovam falhas de funcionamento)."
+    if not prioritized and not remaining:
+        return heading + "\nNenhum alerta geométrico detectado."
+    return "\n".join([heading, *prioritized, *remaining])
 
 
 def _measure_child(root, widget):
